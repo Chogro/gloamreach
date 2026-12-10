@@ -107,7 +107,7 @@ function buildBoss() {
   const ironM = M(0x45403a, iron), rust = M(0x6a3a22, { roughness: 0.6, metalness: 0.5 });
   const sp = r.p.spine;
   for (const s of [-1, 1]) {
-    const pa = mesh(new THREE.SphereGeometry(0.26, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), ironM, sp, s * 0.4, 0.78, 0); pa.scale.set(1.1, 0.8, 1);
+    const pa = mesh(new THREE.SphereGeometry(0.26, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), ironM, sp, s * 0.4, 0.78, 0); pa.scale.set(1.1, 0.8, 1); pa.material = ironM.clone(); pa.material.side = THREE.DoubleSide;
     const sp2 = mesh(new THREE.ConeGeometry(0.06, 0.32, 6), rust, pa, 0, 0.2, 0); sp2.rotation.z = -s * 0.4;
   }
   const helm = mesh(new THREE.CylinderGeometry(0.21, 0.23, 0.42, 14), ironM, r.p.head, 0, 0.02, 0);

@@ -586,9 +586,12 @@ function buildVillage(scene) {
   // well
   {
     const g = new THREE.Group(); g.position.set(0, groundY, 0);
-    const ring = new THREE.CylinderGeometry(1.4, 1.5, 1.0, 16, 1, true);
-    add(g, ring, M.stone, 0, 0.5, 0);
-    add(g, new THREE.CylinderGeometry(1.15, 1.15, 0.9, 16, 1, true), M.stone, 0, 0.5, 0).material = M.stone;
+    // one solid stone ring: outer wall, a lipped rim and the inner wall down to the water, so it reads whole from any side
+    const prof = [[1.52, -0.1], [1.42, 0.96], [1.46, 1.0], [1.46, 1.08], [1.12, 1.08], [1.12, 1.0], [1.15, 0.96], [1.15, 0.4]].map(([r, y]) => new THREE.Vector2(r, y));
+    const ring = new THREE.LatheGeometry(prof, 20);
+    const ruv = ring.attributes.uv; for (let i = 0; i < ruv.count; i++) ruv.setXY(i, ruv.getX(i) * 3.6, ruv.getY(i) * 1.1);
+    const wellStone = M.stone.clone(); wellStone.side = THREE.DoubleSide;
+    add(g, ring, wellStone, 0, 0, 0);
     const wat = new THREE.Mesh(new THREE.CircleGeometry(1.15, 16).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x0c2030, roughness: 0.1 })); wat.position.y = 0.5; g.add(wat);
     add(g, boxGeo(0.2, 2.6, 0.2), M.wood, -1.25, 1.3, 0); add(g, boxGeo(0.2, 2.6, 0.2), M.wood, 1.25, 1.3, 0);
     add(g, boxGeo(2.9, 0.18, 0.18), M.wood, 0, 2.5, 0);

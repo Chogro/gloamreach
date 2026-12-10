@@ -171,7 +171,7 @@ function start(data) {
   G.started = true; G.paused = false; G.ui = null;
   updateQuestTracker();
   emit('msg', data ? 'Welcome back to Gloamreach.' : 'Welcome to Hearthmere. Elder Maren waits by the well (look for the gold marker).', 'quest');
-  if (!data) emit('msg', 'Press E to talk. Press I for your gear, K for skills, Esc to pause.');
+  if (!data) emit('msg', 'Press E to talk, Tab for your hero, skills and map, Esc to pause.');
   lockPointer();
   save();
 }
@@ -208,10 +208,8 @@ function bindInput() {
     if (c === 'Escape') { if (G.ui && G.ui !== 'death') closeUI(); else if (!G.ui) openPause(); return; }
     if (G.ui === 'death') return;
     if (e.repeat) { keys[c] = true; return; }
-    const tabs = { KeyI: 'hero', Tab: 'hero', KeyK: 'skills', KeyP: 'tree', KeyJ: 'journal', KeyM: 'map' };
-    if (tabs[c] && (!G.ui || G.ui === 'book')) { toggleBook(tabs[c]); return; }
+    if (c === 'Tab') { if (!G.ui || G.ui === 'book') toggleBook(); return; }
     if (G.ui === 'dialog' && /^Digit[1-9]$/.test(c)) { const b = document.querySelectorAll('#dlgOpts .opt')[+c[5] - 1]; if (b) b.click(); return; }
-    if (G.ui === 'pause' && c === 'KeyP') return;
     onKey(c, true);
   });
   addEventListener('keyup', e => onKey(e.code, false));

@@ -61,7 +61,7 @@ function buildViewmodel() {
   vm = new THREE.Group(); vm.visible = false; cam.add(vm);
   const skin = new THREE.MeshStandardMaterial({ color: 0xc9a07e, roughness: 0.7 });
   const leather = new THREE.MeshStandardMaterial({ color: 0x3d2a1c, roughness: 0.85 });
-  const bracer = new THREE.MeshStandardMaterial({ color: 0x5b5048, metalness: 0.6, roughness: 0.5 });
+  const bracer = new THREE.MeshStandardMaterial({ color: 0x5b5048, metalness: 0.6, roughness: 0.5, side: THREE.DoubleSide });
   const arm = side => {
     const a = new THREE.Group(); a.position.set(side * 0.34, -0.34, -0.5); vm.add(a);
     const fore = new THREE.Mesh(new THREE.CapsuleGeometry(0.052, 0.34, 4, 10), leather); fore.rotation.x = Math.PI / 2 - 0.35; fore.position.set(side * 0.03, -0.08, 0.22); a.add(fore);

@@ -16,7 +16,7 @@ The installer is not code-signed, so Windows shows "Windows protected your PC" t
 | 1 – 5 | Firebolt, Frost Nova, Earthsplitter, Mend, Stormlash |
 | Q / R | Drink a Healing / Mana Draught |
 | E | Talk, loot, chop trees, mine ore, open chests |
-| I K P J M | Hero, Skills, Passive tree, Journal, Map |
+| Tab | Open or close your hero, skills, passive tree, journal and map |
 | Esc | Pause and settings (graphics quality, mouse, sound) |
 | F11 | Full screen |
 
@@ -32,7 +32,7 @@ The app serves `web/` from `app://gloamreach/`, since browsers will not load ES 
 - `npm run dist`: build the installer into `dist/`.
 - `npm run icon`: redraw `build/icon.png` from the game's own emblem (`../Gloamreach/src/icon.js`).
 - `npm run release -- [patch|minor|major] "What changed"`: raise the version, build, push the source and publish a GitHub release.
-- Development check: `GL_SHOT=shot.png npx electron .` saves a picture of the title screen and quits. Add `GL_PLAY=1` to start a game first.
+- Development check: `GL_SHOT=shot.png npx electron .` saves a picture of the title screen and quits. Add `GL_PLAY=1` to start a game first. It runs with a throwaway data folder, so it never touches real saves.
 
 ## How updates reach players
 

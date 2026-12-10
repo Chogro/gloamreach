@@ -74,7 +74,7 @@ on('levelup', (id, L) => {
   fx.fireworks(pl.pos.x, pl.pos.y, pl.pos.z);
   emit('msg', `${sk.name} is now level ${L}.`, 'lvl');
 });
-on('combatlevel', L => { emit('msg', `Combat level ${L}. A passive point awaits in your Passive Tree (P).`, 'lvl'); });
+on('combatlevel', L => { emit('msg', `Combat level ${L}. A passive point awaits in your Passive Tree (Tab).`, 'lvl'); });
 let bannerT;
 function showBanner(html) { hud.lvlup.innerHTML = html; hud.lvlup.classList.add('show'); clearTimeout(bannerT); bannerT = setTimeout(() => hud.lvlup.classList.remove('show'), 3200); }
 on('questdone', () => sfx('quest'));
@@ -178,7 +178,7 @@ export function updateHUD(dt) {
     hud.manaTxt.textContent = `${Math.floor(pl.mana)} / ${S.maxMana}`;
     $('hpN').textContent = P.pots.hp; $('mpN').textContent = P.pots.mp;
     const pts = passivePoints();
-    hud.cbLvl.innerHTML = `Combat ${combatLevel()}${pts > 0 ? ` · <span class="pts">${pts} passive point${pts > 1 ? 's' : ''} (P)</span>` : ''}`;
+    hud.cbLvl.innerHTML = `Combat ${combatLevel()}${pts > 0 ? ` · <span class="pts">${pts} passive point${pts > 1 ? 's' : ''} (Tab)</span>` : ''}`;
     hud.goldTxt.textContent = fmt(P.gold) + ' gold';
     // discovery
     for (const [k, L] of Object.entries(LOC)) {
@@ -256,10 +256,11 @@ export function lockPointer() {
   } catch (e) { G.freeLook = true; }
   setTimeout(() => { if (!document.pointerLockElement && !G.ui && G.started && !G.freeLook) hud.resume.classList.remove('hidden'); }, 400);
 }
-export function toggleBook(tab) {
-  if (G.ui === 'book' && bookTab === tab) { closeUI(); return; }
-  if (G.ui && G.ui !== 'book') closeUI();
-  openBook(tab);
+// Tab opens the book on the page it was last left on, and closes it from any page.
+export function toggleBook() {
+  if (G.ui === 'book') { closeUI(); return; }
+  if (G.ui) closeUI();
+  openBook(bookTab);
 }
 let bookTab = 'hero';
 function openBook(tab) {

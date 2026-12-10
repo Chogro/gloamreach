@@ -6,6 +6,9 @@ const fs = require('fs');
 let win = null;
 let updateState = null; // last update event, so a page that loads late still hears it
 
+// Development checks (GL_SHOT) get a throwaway data folder, so they never read or overwrite real saves.
+if (process.env.GL_SHOT) app.setPath('userData', fs.mkdtempSync(path.join(require('os').tmpdir(), 'gloamreach-test-')));
+
 // The game is a set of ES modules, which browsers will not load from file:// pages. The app serves
 // its web/ folder from app://gloamreach/ instead; saves live under that address too.
 const WEB = path.join(__dirname, 'web');
