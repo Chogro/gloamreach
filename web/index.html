@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gloamreach</title>
+<meta name="claude:search" content="Gloamreach is a first-person 3D fantasy action RPG played in the browser. You explore an open valley with a lantern-lit village, forests, a lake, a quarry and haunted ruins; fight wolves, ghouls, skeletons and a boss with sword and spells; train skills like woodcutting, mining and smithing; collect randomised loot and spend points in a passive tree. Dark fantasy look with day and night, realtime shadows and glowing magic, similar to classic action RPGs and open-world fantasy games.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&family=Alegreya+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/*
+VOICE: brooding, lantern-lit dark fantasy; a game, so the world is the picture
+IDEA: a warden's field kit: wrought-iron frames, aged gold trim, parchment-dark panels
+PICTURE: the live 3D valley fills the screen; HUD sits at the edges like a helm's visor
+COLOUR and TYPE: soot black panels, aged gold #d4b06a, blood red life, deep blue mana; Cinzel titles, Alegreya Sans body
+LAYOUT: compass top, orbs and hotbar bottom, log bottom-left, quest top-right; menus as a centred book
+*/
+:root{--gold:#d4b06a;--gold2:#8a6d3b;--ink:#efe6d2;--dim:#a99f8c;--panel:#14100cf2;--edge:#5b4a30;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#07080a;color:var(--ink);font:15px/1.45 'Alegreya Sans',system-ui,sans-serif;-webkit-user-select:none;user-select:none}
+canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none}
+.hidden{display:none!important}
+h1,h2,h3,.cz{font-family:Cinzel,Georgia,serif;font-weight:700}
+button{font:inherit;color:inherit;cursor:pointer}
+kbd{font:700 12px Cinzel,serif;background:#2a2117;border:1px solid #8a6d3b;border-bottom-width:2px;border-radius:4px;padding:1px 6px;color:#f1dca8}
+.dim{color:var(--dim);font-weight:400;font-family:'Alegreya Sans',sans-serif;font-size:14px}
+.center{text-align:center}
+
+/* ---------- HUD ---------- */
+#hud{position:fixed;inset:0;pointer-events:none;transition:opacity .2s}
+#hud.dim{opacity:.35}
+#compass{position:absolute;top:12px;left:50%;transform:translateX(-50%);width:min(580px,72vw);height:30px;background:linear-gradient(90deg,transparent,rgba(8,6,4,.78) 14%,rgba(8,6,4,.78) 86%,transparent);border-top:1px solid rgba(212,176,106,.4);border-bottom:1px solid rgba(212,176,106,.4)}
+#cstrip{position:absolute;inset:0;overflow:hidden}
+#cstrip .m{position:absolute;top:50%;transform:translate(-50%,-50%);font:700 14px Cinzel,serif;color:#efe2c2;text-shadow:0 1px 2px #000;white-space:nowrap}
+#cstrip .m.minor{font-size:10px;color:#a3967b}
+#cstrip .m.loc{width:10px;height:10px;border:2px solid #d6c08e;transform:translate(-50%,-50%) rotate(45deg);background:rgba(0,0,0,.4)}
+#cstrip .m.q{width:13px;height:13px;background:#ffcf3a;border:2px solid #4a3608;transform:translate(-50%,-50%) rotate(45deg);box-shadow:0 0 10px #ffb400}
+#cstrip .m.foe{width:7px;height:7px;border-radius:50%;background:#e0312a;box-shadow:0 0 6px #ff2a1a;top:80%}
+#compass::after{content:"";position:absolute;left:50%;top:-6px;border:6px solid transparent;border-top-color:var(--gold);transform:translateX(-50%)}
+#target{position:absolute;top:52px;left:50%;transform:translateX(-50%);text-align:center;width:300px}
+#tName{font:700 16px Cinzel,serif;text-shadow:0 1px 3px #000,0 0 8px #000}
+#tName.champ{color:#7d9bff}#tName.rare{color:#f3d250}
+#tLvl{font-size:12px;color:#cbbfa5;text-shadow:0 1px 2px #000}
+.tbar{height:9px;margin-top:3px;background:rgba(0,0,0,.65);border:1px solid #6b5636;overflow:hidden}
+.tbar i{display:block;height:100%;background:linear-gradient(#e04a3a,#8a1510);transform-origin:left;transition:transform .12s}
+#boss{position:absolute;top:56px;left:50%;transform:translateX(-50%);width:min(620px,80vw);text-align:center}
+#bossName{font:900 20px Cinzel,serif;color:#ff9a4a;letter-spacing:.06em;text-shadow:0 0 12px #000,0 2px 2px #000}
+#boss .tbar{height:14px;border-color:#a8742a;box-shadow:0 0 14px rgba(255,90,20,.35)}
+#zone{position:absolute;top:22%;left:0;right:0;text-align:center;opacity:0}
+#zone.show{animation:zone 5s ease forwards}
+#zone .zn{font:900 clamp(30px,4.4vw,54px)/1.05 Cinzel,serif;color:#f4e6c4;text-shadow:0 2px 14px #000,0 0 30px rgba(0,0,0,.8);letter-spacing:.04em}
+#zone .zs{font-size:17px;color:#d9cba8;font-style:italic;text-shadow:0 1px 6px #000;margin-top:6px}
+@keyframes zone{0%{opacity:0;transform:translateY(8px)}12%{opacity:1;transform:none}75%{opacity:1}100%{opacity:0}}
+#quest{position:absolute;top:14px;right:18px;max-width:300px;text-align:right;text-shadow:0 1px 3px #000,0 0 8px #000}
+#quest .qh{font:700 15px Cinzel,serif;color:var(--gold)}
+#quest .qo{font-size:15px;color:#e9dfc9}
+#quest .qo::before{content:"◆ ";color:#ffcf3a;font-size:11px}
+#quest .qo.ready{color:#ffdf7a}
+#xpdrops{position:absolute;top:86px;right:22px;width:120px;height:240px;overflow:hidden}
+.xpd{position:absolute;right:0;top:0;display:flex;align-items:center;gap:6px;font:700 17px 'Alegreya Sans';color:#fff;text-shadow:0 1px 2px #000,0 0 4px #000;animation:xpd 1.8s ease-out forwards}
+.xpd svg{width:22px;height:22px;filter:drop-shadow(0 1px 1px #000)}
+@keyframes xpd{0%{transform:translateY(200px);opacity:0}10%{opacity:1}100%{transform:translateY(0);opacity:0}}
+#cross{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:rgba(255,245,220,.85);box-shadow:0 0 3px #000;transition:transform .1s,background .1s}
+#cross.on{transform:scale(1.6);background:#ffd36a}
+#prompt{position:absolute;left:50%;top:calc(50% + 34px);transform:translateX(-50%);font:600 16px 'Alegreya Sans';text-shadow:0 1px 3px #000,0 0 8px #000;white-space:nowrap}
+#log{position:absolute;left:16px;bottom:22px;width:min(440px,40vw);font-size:14.5px;text-shadow:0 1px 2px #000,0 0 6px #000;display:flex;flex-direction:column;gap:1px}
+#log .ln{transition:opacity 2s;color:#e8dfca}
+#log .ln.old{opacity:0}
+#log .ln.warn{color:#ffb38a}#log .ln.quest{color:#ffd86a}#log .ln.lvl{color:#a8e07a}
+#bottom{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);display:flex;align-items:flex-end;gap:14px}
+.orb{position:relative;width:112px;height:112px;border-radius:50%;overflow:hidden;background:radial-gradient(circle at 50% 60%,#1a0c0a,#050303);border:3px solid #6a5534;box-shadow:0 0 0 2px #1a140c,0 0 0 4px #9c7f4a,0 6px 18px rgba(0,0,0,.7),inset 0 0 18px #000}
+.orb .fill{position:absolute;inset:0;transition:transform .15s linear}
+.orb.life .fill{background:radial-gradient(circle at 40% 30%,#ff6a52,#b5160f 45%,#4a0604)}
+.orb.mana .fill{background:radial-gradient(circle at 40% 30%,#7aa6ff,#1f3fb8 45%,#0a1240)}
+.orb::after{content:"";position:absolute;inset:6px 18px 50% 14px;border-radius:50%;background:linear-gradient(rgba(255,255,255,.28),transparent);pointer-events:none}
+.orb span{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;font:700 13px 'Alegreya Sans';text-shadow:0 1px 2px #000,0 0 5px #000;z-index:2}
+#center{display:flex;flex-direction:column;align-items:center;gap:6px;margin-bottom:4px}
+#stam{width:300px;height:7px;background:rgba(0,0,0,.6);border:1px solid #4d5a3a;transition:opacity .4s}
+#stam.full{opacity:0}
+#stamFill{height:100%;background:linear-gradient(#a8d870,#4e8a2a);transform-origin:center;transition:transform .1s}
+#bar{display:flex;gap:5px;padding:6px;background:linear-gradient(#1c1610,#0c0906);border:1px solid #6b5636;border-radius:8px;box-shadow:0 0 0 1px #000,0 6px 16px rgba(0,0,0,.6)}
+#bar .sep{width:6px}
+.slot{position:relative;width:52px;height:52px;background:radial-gradient(#2c241a,#110d09);border:1px solid #7a6340;border-radius:6px;pointer-events:auto;overflow:hidden}
+.slot svg{width:100%;height:100%;padding:5px}
+.slot .k{position:absolute;left:4px;top:1px;font:700 11px Cinzel;color:#f0dfb4;text-shadow:0 1px 2px #000;z-index:3}
+.slot .n{position:absolute;right:4px;bottom:1px;font:700 13px 'Alegreya Sans';text-shadow:0 1px 2px #000;z-index:3}
+.slot .cd{position:absolute;inset:0;background:conic-gradient(rgba(0,0,0,.72) calc(var(--p,0)*1turn),transparent 0);z-index:2}
+.slot.off svg{filter:grayscale(1) brightness(.45)}
+#sub{font-size:13.5px;color:#d7caa9;text-shadow:0 1px 2px #000;display:flex;gap:14px}
+#sub .pts{color:#ffd86a}
+#vign{position:absolute;inset:0;--low:0;box-shadow:inset 0 0 calc(80px + var(--low)*120px) rgba(150,0,0,calc(var(--low)*.85))}
+#vign.hit{animation:hit .45s ease-out}
+@keyframes hit{0%{background:rgba(180,0,0,.28)}100%{background:transparent}}
+#lvlup{position:absolute;top:96px;left:50%;transform:translate(-50%,-20px);opacity:0;display:flex;gap:12px;align-items:center;padding:10px 18px;background:linear-gradient(#2a1f12f0,#140f09f0);border:1px solid var(--gold);border-radius:6px;box-shadow:0 0 24px rgba(255,200,80,.25);transition:.4s}
+#lvlup.show{opacity:1;transform:translate(-50%,0)}
+#lvlup .lv-ic svg{width:40px;height:40px}
+#lvlup .lv-t{font:700 16px Cinzel;color:var(--gold)}
+#nums,#labels{position:fixed;inset:0;pointer-events:none;overflow:hidden}
+.fnum{position:absolute;left:0;top:0;font:800 20px 'Alegreya Sans';color:#fff;text-shadow:0 2px 2px #000,0 0 6px #000;white-space:nowrap;display:none;will-change:transform}
+.fnum.crit{color:#ffd23a;font-size:28px}
+.fnum.spell{color:#ffb26a}
+.fnum.gold{color:#ffd86a;font-size:16px}
+.fnum.mat{color:#c8f0a0;font-size:16px}
+.llabel{position:absolute;left:0;top:0;padding:1px 7px;background:rgba(8,6,4,.72);border:1px solid rgba(255,255,255,.12);border-radius:3px;font:600 13.5px 'Alegreya Sans';white-space:nowrap;display:none}
+.llabel.near{border-color:#ffd36a;box-shadow:0 0 8px rgba(255,210,100,.4)}
+.npclabel{position:absolute;left:0;top:0;text-align:center;white-space:nowrap;text-shadow:0 1px 2px #000,0 0 6px #000;display:none}
+.npclabel b{display:block;font:700 15px Cinzel;color:#f1dca8}
+.npclabel span{font-size:12px;color:#c9bda0}
+.npclabel[data-mark="!"]::before,.npclabel[data-mark="?"]::before{content:attr(data-mark);display:block;font:900 30px Cinzel;color:#ffcf3a;text-shadow:0 0 10px #ff9a00,0 2px 2px #000;line-height:1}
+#resume{position:fixed;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.35);cursor:pointer;font:700 22px Cinzel;color:#f1dca8;text-shadow:0 2px 8px #000}
+
+/* ---------- panels ---------- */
+.panel{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(960px,96vw);max-height:92vh;display:flex;flex-direction:column;background:linear-gradient(#1d1711f5,#100c08f8);border:1px solid #7a6340;border-radius:8px;box-shadow:0 0 0 1px #000,0 0 0 4px #2a2014,0 0 0 5px #8a6d3b,0 20px 60px rgba(0,0,0,.8)}
+.panel header{display:flex;align-items:center;gap:10px;padding:12px 16px 10px;border-bottom:1px solid #4a3c26}
+.panel header h2{margin:0;font-size:22px;color:var(--gold);flex:1}
+.x{background:none;border:1px solid #6b5636;border-radius:6px;width:36px;height:36px;font-size:20px;color:#d9c79f}
+.x:hover{background:#2a2117}
+.pbody{padding:14px 18px 18px;overflow:auto}
+#bookTabs{display:flex;gap:4px;flex-wrap:wrap}
+#bookTabs button{background:#1e1810;border:1px solid #5a4830;border-radius:6px 6px 0 0;padding:7px 14px;font:700 14px Cinzel;color:#bba981}
+#bookTabs button.on{background:#3a2c1a;color:#ffe2a0;border-color:#a8864a}
+#bookTabs button kbd{font-size:10px;padding:0 4px;margin-left:4px}
+h3{font-size:15px;color:var(--gold);margin:4px 0 8px;letter-spacing:.03em}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:22px}
+@media(max-width:760px){.hero{grid-template-columns:1fr}}
+.eqgrid{display:grid;grid-template-columns:repeat(3,72px);gap:8px 12px;justify-content:center;margin-bottom:12px}
+.eqc{text-align:center}.eql{font-size:11.5px;color:var(--dim);margin-bottom:2px}
+.islot{width:64px;height:64px;border-radius:6px;background:radial-gradient(#2b2219,#0f0b08);border:1px solid #5a4830;position:relative;cursor:pointer;pointer-events:auto}
+.islot svg{width:100%;height:100%;padding:7px}
+.islot.empty{cursor:default;opacity:.55}
+.islot.r1{border-color:#4a66d6;box-shadow:inset 0 0 12px rgba(80,120,255,.3)}
+.islot.r2{border-color:#c9a830;box-shadow:inset 0 0 12px rgba(255,210,60,.3)}
+.islot.r3{border-color:#ff8a22;box-shadow:inset 0 0 16px rgba(255,130,30,.45),0 0 8px rgba(255,120,20,.35)}
+.islot:not(.empty):hover{filter:brightness(1.3)}
+.eqc .islot{margin:auto}
+.inv{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.inv .islot{width:auto;height:auto;aspect-ratio:1}
+.inv.shop{grid-template-columns:repeat(5,minmax(0,1fr))}
+.stats{display:grid;grid-template-columns:1fr auto;gap:2px 14px;margin:0;font-size:14.5px}
+.stats dt{color:#c7b994}.stats dd{margin:0;text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+.mats{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px;font-size:14px;color:#d7c9a6}
+.mats span{display:flex;align-items:center;gap:5px;pointer-events:auto}
+.mats b{color:#fff}
+.mi{width:12px;height:12px;border-radius:3px;display:inline-block}
+.mi.logs{background:#8a5a32}.mi.copper{background:#d07a3c}.mi.iron{background:#a8b0bb}.mi.star{background:#8fd8ff;box-shadow:0 0 6px #4fb8ff}.mi.hp{background:#c02020}.mi.gold{background:#e8b84a;border-radius:50%}
+.hint{margin-top:12px;font-size:14px;color:var(--dim)}
+.skhead,.treehead{display:flex;gap:26px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.big{font:900 30px Cinzel;color:#ffe2a0;margin-right:6px}
+.skgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px}
+.sk{display:grid;grid-template-columns:44px 1fr auto;grid-template-rows:auto auto;align-items:center;gap:2px 10px;padding:10px 12px;background:#1a140e;border:1px solid #4a3c26;border-radius:6px;pointer-events:auto}
+.ski{grid-row:span 2}.ski svg{width:44px;height:44px}
+.skn{font:700 15px Cinzel;color:#efe0bd}
+.skl{font:900 22px Cinzel;color:#fff;grid-row:span 2}.skl span{font-size:13px;color:var(--dim)}
+.skb{height:6px;background:#000;border:1px solid #3a2e1e}.skb i{display:block;height:100%}
+.treewrap{display:grid;place-items:center}
+svg.tree{width:min(640px,100%);height:auto;aspect-ratio:1}
+svg.tree line{stroke:#3d3224;stroke-width:.14}
+svg.tree line.on{stroke:#d4b06a;stroke-width:.2}
+svg.tree .tl{font:700 .7px Cinzel;text-anchor:middle}
+.pn{cursor:pointer}
+.pn .core{fill:#221a12;stroke:#000;stroke-width:.06}
+.pn .ring{fill:none;stroke-width:.1;opacity:.5}
+.pn.on .ring{opacity:1;stroke-width:.14}
+.pn.can .ring{opacity:1;stroke:#ffe9a0!important;stroke-width:.16;animation:pulse 1.4s infinite}
+.pn:hover .core{fill:#3a2c1a}
+.pn.on:hover .core{filter:brightness(1.2)}
+@keyframes pulse{50%{opacity:.4}}
+.journal{display:flex;flex-direction:column;gap:12px}
+.jq{padding:12px 14px;border:1px solid #4a3c26;border-radius:6px;background:#1a140e}
+.jq.done{opacity:.6}
+.jn{font:700 16px Cinzel;color:var(--gold)}.jn span{font:600 12px 'Alegreya Sans';color:#a8e07a;margin-left:8px}
+.jd{color:#d8ccb2;margin:4px 0;font-size:14.5px}.jo{color:#ffd86a}
+.mapwrap{display:grid;place-items:center}
+#mapC{width:min(640px,100%);height:auto;aspect-ratio:1;border:1px solid #6b5636;border-radius:4px}
+/* dialog */
+#dialog{width:min(640px,94vw);top:auto;bottom:24px;transform:translateX(-50%)}
+.dlgtext{font-size:17px;line-height:1.5;color:#ede3cc;margin:0 0 12px}
+#dlgTitle{color:var(--dim);font-size:14px}
+.opt{display:flex;gap:10px;align-items:center;width:100%;text-align:left;background:none;border:none;border-top:1px solid #3a2e1e;padding:10px 6px;font-size:16px;color:#f1dca8}
+.opt:hover,.opt:focus-visible{background:#2a2117;outline:none}
+.opt span{font:700 12px Cinzel;color:#8a7650;width:16px}
+/* trade & forge */
+.wares{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}
+.ware{display:flex;gap:10px;align-items:center;text-align:left;background:#1a140e;border:1px solid #4a3c26;border-radius:6px;padding:6px 10px;min-height:48px}
+.ware:hover{border-color:#a8864a}.ware svg{width:36px;height:36px}
+.ware b{display:block;color:#efe0bd}.ware span{font-size:13.5px;color:#e8c060}
+.btnrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px}
+.btn{background:linear-gradient(#5a4020,#3a2810);border:1px solid #c9a050;border-radius:6px;padding:10px 20px;font:700 15px Cinzel;color:#ffe6b0;min-height:44px;box-shadow:0 2px 0 #000}
+.btn:hover:not(:disabled){filter:brightness(1.2)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn.sm{padding:6px 12px;font-size:13px;min-height:36px}
+.btn.ghost{background:none;border-color:#6b5636;color:#d9c79f}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.chip{background:#1a140e;border:1px solid #4a3c26;border-radius:20px;padding:6px 14px;min-height:36px}
+.chip.on{background:#3a2c1a;border-color:#d4b06a;color:#ffe2a0}
+.tiers{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}
+.tier{display:flex;flex-direction:column;gap:2px;text-align:left;background:#1a140e;border:1px solid #4a3c26;border-radius:6px;padding:10px 12px}
+.tier.on{border-color:#d4b06a;background:#2a2014}
+.tier.locked{opacity:.5}
+.tier b{font:700 15px Cinzel;color:#efe0bd}.tier span{font-size:13.5px;color:#c7b994}
+.tier i{font-style:normal}.tier i.miss{color:#ff8a6a}
+/* tooltip */
+#tip{position:fixed;left:0;top:0;z-index:50;max-width:330px;padding:10px 12px;background:#0c0a08f5;border:1px solid #8a6d3b;border-radius:6px;box-shadow:0 8px 24px rgba(0,0,0,.7);pointer-events:none;font-size:14px}
+.tt-h{font:700 16px Cinzel;line-height:1.2}
+.tt-b{color:var(--dim);font-size:13px;margin-bottom:6px}
+.tt-s,.tt-a,.tt-c{border-top:1px solid #3a2e1e;padding-top:5px;margin-top:5px}
+.tt-s b{color:#fff}
+.tt-a{color:#9fb8ff}
+.tt-u{color:#ffad5a;margin-top:6px}
+.tt-f{color:#a08a6a;font-style:italic;margin-top:4px}
+.tt-dim{color:#8a7f6a;font-size:13px;margin-top:4px}
+.tt-c .up{color:#8fe07a}.tt-c .down{color:#ff7a6a}
+.tt-v{color:#e8c060;font-size:13px;margin-top:6px}
+/* full-screen menus */
+.screen{position:fixed;inset:0;display:grid;place-items:center;z-index:30}
+#title{background:radial-gradient(ellipse at 50% 30%,transparent 30%,rgba(5,4,3,.75) 80%),linear-gradient(transparent 50%,rgba(5,4,3,.85))}
+.tcard{text-align:center;padding:24px;max-width:min(94vw,900px)}
+.logo{display:inline-block;white-space:nowrap;padding:0 .08em;font:900 clamp(40px,7vw,92px)/1.08 Cinzel,serif;letter-spacing:.06em;background:linear-gradient(#fff3d0,#d4b06a 55%,#7a5a2a);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 4px 10px rgba(0,0,0,.9))}
+.tag{font-size:19px;color:#e2d6b8;text-shadow:0 2px 6px #000;margin:10px 0 26px;font-style:italic}
+.tbtns{display:flex;flex-direction:column;gap:10px;align-items:center}
+.tbtns .btn{width:260px}
+.btn[hidden]{display:none!important}
+.appbox{margin-top:14px;display:flex;flex-direction:column;align-items:center;gap:8px}.appbox[hidden]{display:none}.appbox p{margin:0;max-width:420px}
+.ctl{display:grid;grid-template-columns:auto 1fr;gap:3px 16px;text-align:left;font-size:14.5px;margin:12px auto 0;max-width:420px;background:rgba(10,8,6,.85);border:1px solid #5a4830;border-radius:8px;padding:12px 16px}
+.ctl kbd{justify-self:start}
+#loading{background:#07080a;z-index:40;flex-direction:column}
+#loading .logo{font-size:clamp(36px,6vw,64px)}
+#loadTxt{margin-top:14px;color:#c9bda0;font-style:italic}
+.lbar{width:260px;height:4px;background:#221a10;margin:14px auto 0;overflow:hidden}
+.lbar i{display:block;height:100%;width:0;background:var(--gold);transition:width .3s}
+#pause .panel,#death .panel{position:static;transform:none;width:min(520px,94vw)}
+.set{display:grid;grid-template-columns:150px 1fr auto;gap:10px;align-items:center;margin:8px 0}
+.set input[type=range]{width:100%;accent-color:#d4b06a}
+.set select{background:#1a140e;color:#efe0bd;border:1px solid #5a4830;border-radius:6px;padding:6px;font-size:15px}
+.set output{width:42px;text-align:right;color:#efe0bd}
+#death{background:radial-gradient(rgba(60,0,0,.35),rgba(0,0,0,.85))}
+#death h1{font-size:clamp(34px,6vw,58px);color:#c8261a;margin:0 0 6px;text-shadow:0 0 20px #000}
+#abandonConfirm{margin-top:8px;padding:10px;border:1px solid #8a2a1a;border-radius:6px;background:#2a100a}
+@media(max-width:640px){.orb{width:84px;height:84px}.slot{width:40px;height:40px}#stam{width:200px}#log{display:none}#quest{max-width:180px;font-size:13px}}
+</style>
+<script type="importmap">
+{"imports":{"three":"./vendor/three/build/three.module.js","three/addons/":"./vendor/three/examples/jsm/"}}
+</script>
+</head>
+<body>
+<canvas id="c" tabindex="0"></canvas>
+
+<div id="hud" class="hidden">
+  <div id="compass"><div id="cstrip"></div></div>
+  <div id="boss" class="hidden"><div id="bossName">The Ashen Warden</div><div class="tbar"><i id="bossFill"></i></div></div>
+  <div id="target" class="hidden"><div id="tName"></div><div class="tbar"><i id="tFill"></i></div><div id="tLvl"></div></div>
+  <div id="zone"></div>
+  <div id="quest"></div>
+  <div id="xpdrops"></div>
+  <div id="lvlup"></div>
+  <div id="vign"></div>
+  <div id="cross"></div>
+  <div id="prompt"></div>
+  <div id="log"></div>
+  <div id="bottom">
+    <div class="orb life"><div class="fill" id="lifeFill"></div><span id="lifeTxt"></span></div>
+    <div id="center"><div id="stam"><div id="stamFill"></div></div><div id="bar"></div><div id="sub"><span id="cbLvl"></span><span id="goldTxt"></span></div></div>
+    <div class="orb mana"><div class="fill" id="manaFill"></div><span id="manaTxt"></span></div>
+  </div>
+</div>
+<div id="labels"></div>
+<div id="nums"></div>
+<div id="resume" class="hidden">Click to resume</div>
+
+<div id="book" class="panel hidden" role="dialog" aria-label="Character">
+  <header><div id="bookTabs">
+    <button data-tab="hero">Hero <kbd>I</kbd></button><button data-tab="skills">Skills <kbd>K</kbd></button><button data-tab="tree">Passives <kbd>P</kbd></button><button data-tab="journal">Journal <kbd>J</kbd></button><button data-tab="map">Map <kbd>M</kbd></button>
+  </div><span style="flex:1"></span><button class="x" data-close aria-label="Close">×</button></header>
+  <div class="pbody" id="bookBody"></div>
+</div>
+<div id="dialog" class="panel hidden" role="dialog">
+  <header><h2 id="dlgName"></h2><span id="dlgTitle"></span><button class="x" data-close aria-label="Close">×</button></header>
+  <div class="pbody"><p class="dlgtext" id="dlgText"></p><div id="dlgOpts"></div></div>
+</div>
+<div id="trade" class="panel hidden" role="dialog">
+  <header><h2>Odo's Stall</h2><span class="dim">"Fair prices, mostly."</span><button class="x" data-close aria-label="Close">×</button></header>
+  <div class="pbody" id="tradeBody"></div>
+</div>
+<div id="forge" class="panel hidden" role="dialog" style="width:min(720px,96vw)">
+  <header><h2>The Hearthmere Forge</h2><button class="x" data-close aria-label="Close">×</button></header>
+  <div class="pbody" id="forgeBody"></div>
+</div>
+<div id="tip" class="hidden"></div>
+
+<div id="pause" class="screen hidden">
+  <div class="panel">
+    <header><h2>Paused</h2></header>
+    <div class="pbody">
+      <div class="tbtns"><button class="btn" id="btnResume">Resume</button><button class="btn ghost" id="btnSave">Save game</button><button class="btn ghost" id="btnQuit" hidden>Save and quit</button></div>
+      <h3 style="margin-top:18px">Settings</h3>
+      <label class="set">Graphics<select id="setQ"><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select><span></span></label>
+      <label class="set">Mouse sensitivity<input type="range" id="setSens" min="0.2" max="3" step="0.05"><span></span></label>
+      <label class="set">Field of view<input type="range" id="setFov" min="60" max="100" step="1"><span></span></label>
+      <label class="set">Volume<input type="range" id="setVol" min="0" max="1" step="0.05"><span></span></label>
+      <label class="set">Music<input type="range" id="setMusic" min="0" max="1" step="0.05"><span></span></label>
+      <label class="set">Invert mouse Y<input type="checkbox" id="setInv"><span></span></label>
+      <h3 style="margin-top:16px">Controls</h3>
+      <div class="ctl" style="margin:0;max-width:none">
+        <kbd>W A S D</kbd><span>Move · <kbd>Shift</kbd> sprint · <kbd>Space</kbd> jump</span>
+        <kbd>Left mouse</kbd><span>Melee attack (hold to keep swinging)</span>
+        <kbd>F</kbd><span>Power attack (25 stamina)</span>
+        <kbd>Right mouse</kbd><span>Firebolt</span>
+        <kbd>1 – 5</kbd><span>Spells and skills</span>
+        <kbd>Q / R</kbd><span>Healing / Mana Draught</span>
+        <kbd>E</kbd><span>Interact: talk, loot, chop, mine, open</span>
+        <kbd>I K P J M</kbd><span>Hero, Skills, Passives, Journal, Map</span>
+      </div>
+      <div class="btnrow"><button class="btn sm ghost" id="btnAbandon">Start a new character</button></div>
+      <div id="abandonConfirm" class="hidden">This erases your current hero, items and progress. <button class="btn sm" id="btnAbandonYes">Erase and start over</button></div>
+    </div>
+  </div>
+</div>
+
+<div id="death" class="screen hidden">
+  <div class="panel"><div class="pbody center">
+    <h1>You have fallen</h1>
+    <p class="dlgtext">The dark of Gloamreach claims another. But Hearthmere's lanterns still burn, and they will guide you home.</p>
+    <button class="btn" id="btnRise">Rise again</button>
+    <p class="dim">You lose 10% of the gold you carry. Items are kept.</p>
+  </div></div>
+</div>
+
+<div id="title" class="screen hidden">
+  <div class="tcard">
+    <div class="logo">Gloamreach</div>
+    <div class="tag">The lanterns of Hearthmere burn low. Something old keeps its vigil in the barrow.</div>
+    <div class="tbtns">
+      <button class="btn" id="btnContinue" hidden>Continue</button>
+      <button class="btn" id="btnNew">New journey</button>
+      <button class="btn ghost" id="btnCtl">Controls</button>
+    </div>
+    <div class="ctl hidden" id="ctlBox">
+      <kbd>W A S D</kbd><span>Move · <kbd>Shift</kbd> sprint · <kbd>Space</kbd> jump</span>
+      <kbd>Mouse</kbd><span>Look. Left to swing, right for Firebolt</span>
+      <kbd>F</kbd><span>Power attack</span>
+      <kbd>1 – 5</kbd><span>Firebolt, Frost Nova, Earthsplitter, Mend, Stormlash</span>
+      <kbd>Q / R</kbd><span>Drink Healing / Mana Draught</span>
+      <kbd>E</kbd><span>Talk, loot, chop trees, mine ore, open chests</span>
+      <kbd>I K P J M</kbd><span>Hero, Skills, Passive tree, Journal, Map</span>
+      <kbd>Esc</kbd><span>Pause and settings</span>
+    </div>
+    <p class="dim" id="saveNote" style="margin-top:16px"></p>
+    <div class="appbox" id="appBox" hidden><p class="dim" id="appMsg"></p><button class="btn sm ghost" id="btnApp" hidden></button></div>
+  </div>
+</div>
+
+<div id="loading" class="screen"><div class="logo">Gloamreach</div><div id="loadTxt">Kindling the lanterns…</div><div class="lbar"><i id="loadBar"></i></div></div>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

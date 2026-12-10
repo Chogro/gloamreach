@@ -1,0 +1,55 @@
+{
+  "name": "gloamreach",
+  "productName": "Gloamreach",
+  "version": "1.0.0",
+  "description": "A first-person 3D fantasy RPG: skills, loot, a passive tree, quests and a boss in a haunted valley.",
+  "author": "Chogro",
+  "homepage": "https://github.com/Chogro/gloamreach",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "sync": "node scripts/sync-game.js",
+    "icon": "electron scripts/make-icon.js",
+    "start": "npm run sync && electron .",
+    "dist": "npm run sync && electron-builder --win nsis --publish never",
+    "release": "node scripts/release.js"
+  },
+  "build": {
+    "appId": "com.gloamreach.game",
+    "productName": "Gloamreach",
+    "files": [
+      "main.js",
+      "preload.js",
+      "web/**/*"
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "Gloamreach-Setup-${version}.${ext}",
+      "shortcutName": "Gloamreach"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Chogro",
+        "repo": "gloamreach"
+      }
+    ]
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "three": "0.165.0"
+  }
+}
