@@ -7,7 +7,8 @@ import { textures, boxGeo } from './textures.js';
 
 export const SIZE = 840, SEG = 280, HALF = SIZE / 2, CELL = SIZE / SEG, GW = SEG + 1, WATER = 0;
 export const LOC = {
-  village: { x: 0, z: 0, r: 42, name: 'Hearthmere', sub: 'A lantern-lit hamlet at the edge of the wilds' },
+  village: { x: 0, z: 0, r: 60, name: 'Hearthmere', sub: 'A lantern-lit hamlet at the edge of the wilds' },
+  stones: { x: 104, z: -150, r: 16, name: 'The Ninefold Stones', sub: 'Three beasts sleep in the stone' },
   fields: { x: 95, z: 110, r: 55, name: 'Wolfrun Fields', sub: 'Duskfang packs hunt the tall grass' },
   forest: { x: 205, z: 35, r: 80, name: 'The Gloamwood', sub: 'The trees remember older things' },
   lake: { x: 30, z: -180, r: 60, name: 'Stillwater Mere', sub: 'Quiet water, quieter shores' },
@@ -26,7 +27,10 @@ export const H = new Float32Array(GW * GW);
 const MASK = new Float32Array(GW * GW);
 export const W = { night: 0 };
 export const trees = [], ores = [], chests = [], fires = [];
-const flick = [];
+export const flick = [];
+// Underground places (the barrow depths, the quarry cave) sit far east of the valley on a flat floor
+export const DX = 900, DFLOOR = 10;
+export const BARROW = { x: 1200, z: 0 }, CAVE = { x: 1200, z: 400 };
 
 const N1 = makeNoise(1337), N2 = makeNoise(7331), N3 = makeNoise(4242);
 function fbm(x, z, o) { let a = 1, f = 1, s = 0, n = 0; for (let i = 0; i < o; i++) { s += a * N1(x * f, z * f); n += a; a *= 0.5; f *= 2.03; } return s / n; }
@@ -46,7 +50,7 @@ function flat(h, x, z, L, r0, r1, t) { return lerp(t, h, smoothstep(r0, r1, dLoc
 
 function rawHeight(x, z) {
   let h = 4 + fbm(x * 0.0042, z * 0.0042, 5) * 15 + ridged(x * 0.011, z * 0.011) * 4.5;
-  h = flat(h, x, z, LOC.village, 30, 72, 3);
+  h = flat(h, x, z, LOC.village, 56, 96, 3);
   h = flat(h, x, z, LOC.ruins, 48, 80, 9);
   h = flat(h, x, z, LOC.quarry, 26, 48, 5);
   const dl = dLoc(x, z, LOC.lake);
@@ -63,6 +67,7 @@ function rawHeight(x, z) {
 }
 
 export function terrainHeight(x, z) {
+  if (x > DX) return DFLOOR;
   const fx = clamp((x + HALF) / CELL, 0, SEG - 0.0001), fz = clamp((z + HALF) / CELL, 0, SEG - 0.0001);
   const ix = fx | 0, iz = fz | 0, tx = fx - ix, tz = fz - iz, i = iz * GW + ix;
   if (tx + tz <= 1) return H[i] + (H[i + 1] - H[i]) * tx + (H[i + GW] - H[i]) * tz;
@@ -116,7 +121,7 @@ export function collide(p, r, feetY) {
       if (d < m && d > 1e-5) { p.x = c.x + dx / d * m; p.z = c.z + dz / d * m; hit = true; }
     }
   }
-  const rr = Math.hypot(p.x, p.z);
+  const rr = p.x > DX ? 0 : Math.hypot(p.x, p.z);
   if (rr > 372) { p.x *= 372 / rr; p.z *= 372 / rr; }
   return hit;
 }
@@ -368,7 +373,7 @@ function buildTrees(scene) {
     const h = terrainHeight(x, z); if (h < 1.2 || h > 52) continue;
     const sl = Math.abs(terrainHeight(x + 2, z) - terrainHeight(x - 2, z)) + Math.abs(terrainHeight(x, z + 2) - terrainHeight(x, z - 2));
     if (sl > 3.2) continue;
-    if (r < 46 || dLoc(x, z, LOC.ruins) < 64 || dLoc(x, z, LOC.quarry) < 52 || pathDist(x, z) < 4.5) continue;
+    if (r < 66 || dLoc(x, z, LOC.ruins) < 64 || dLoc(x, z, LOC.stones) < 14 || dLoc(x, z, LOC.quarry) < 52 || pathDist(x, z) < 4.5) continue;
     const fo = 1 - smoothstep(45, 125, dLoc(x, z, LOC.forest));
     const cl = N3(x * 0.012, z * 0.012);
     const dens = 0.03 + fo * 0.95 + Math.max(0, cl - 0.2) * 1.1 + smoothstep(250, 330, r) * 0.35;
@@ -439,7 +444,7 @@ function buildRocks(scene) {
   const lists = [[], [], []];
   for (let k = 0; k < 9000 && lists.flat().length < 420; k++) {
     const x = (rng() * 2 - 1) * 370, z = (rng() * 2 - 1) * 370;
-    const r = Math.hypot(x, z); if (r > 372 || r < 40) continue;
+    const r = Math.hypot(x, z); if (r > 372 || r < 64) continue;
     const h = terrainHeight(x, z); if (h < -1) continue;
     const q = 1 - smoothstep(30, 60, dLoc(x, z, LOC.quarry));
     const p = 0.04 + smoothstep(240, 330, r) * 0.5 + q * 0.6 + (1 - smoothstep(50, 90, dLoc(x, z, LOC.ruins))) * 0.2;
@@ -470,59 +475,74 @@ export const ORE_T = {
   iron: { name: 'Iron Vein', mat: 'iron', req: 15, xp: 70, respawn: 45, col: 0xa8b0bb },
   star: { name: 'Starsilver Vein', mat: 'star', req: 30, xp: 160, respawn: 80, col: 0x8fd8ff },
 };
+let oreKit = null;
+export function spawnOre(scene, x, z, type, y = terrainHeight(x, z), rng = Math.random) {
+  if (!oreKit) {
+    const tx = textures();
+    oreKit = {
+      rmat: new THREE.MeshStandardMaterial({ color: 0x8b857d, map: tx.stone, normalMap: tx.stoneN, roughness: 0.9 }),
+      cmat: {
+        copper: new THREE.MeshStandardMaterial({ color: 0xd07a3c, metalness: 0.85, roughness: 0.35, emissive: 0x2a0f00 }),
+        iron: new THREE.MeshStandardMaterial({ color: 0xb8c0cc, metalness: 0.9, roughness: 0.3 }),
+        star: new THREE.MeshStandardMaterial({ color: 0x9fe0ff, metalness: 0.4, roughness: 0.15, emissive: 0x4fb8ff, emissiveIntensity: 1.6 }),
+      },
+      rg: rockGeo(9, 1), cg: new THREE.OctahedronGeometry(0.26, 0),
+    };
+  }
+  const { rmat, cmat, rg, cg } = oreKit;
+  const g = new THREE.Group();
+  g.position.set(x, y - 0.2, z);
+  const rock = new THREE.Mesh(rg, rmat); rock.scale.set(1.3, 1.1, 1.2); rock.castShadow = rock.receiveShadow = true;
+  g.add(rock);
+  const cr = new THREE.Group();
+  for (let k = 0; k < 7; k++) {
+    const m = new THREE.Mesh(cg, cmat[type]);
+    const a = rng() * 6.28, el = 0.25 + rng() * 0.9;
+    m.position.set(Math.cos(a) * Math.cos(el) * 1.15, Math.sin(el) * 0.75 + 0.1, Math.sin(a) * Math.cos(el) * 1.1);
+    m.rotation.set(rng() * 3, rng() * 3, rng() * 3);
+    m.scale.set(1, 1.6 + rng(), 1).multiplyScalar(0.7 + rng() * 0.6);
+    m.castShadow = true;
+    cr.add(m);
+  }
+  g.add(cr);
+  scene.add(g);
+  addCollider({ x, z, r: 1.25, top: y + 0.8, walk: false });
+  const o = { x, z, y, type, g, cr, alive: true, respawn: 0 };
+  ores.push(o);
+  return o;
+}
 function buildOres(scene) {
-  const tx = textures();
-  const rmat = new THREE.MeshStandardMaterial({ color: 0x8b857d, map: tx.stone, normalMap: tx.stoneN, roughness: 0.9 });
-  const cmat = {
-    copper: new THREE.MeshStandardMaterial({ color: 0xd07a3c, metalness: 0.85, roughness: 0.35, emissive: 0x2a0f00 }),
-    iron: new THREE.MeshStandardMaterial({ color: 0xb8c0cc, metalness: 0.9, roughness: 0.3 }),
-    star: new THREE.MeshStandardMaterial({ color: 0x9fe0ff, metalness: 0.4, roughness: 0.15, emissive: 0x4fb8ff, emissiveIntensity: 1.6 }),
-  };
-  const rg = rockGeo(9, 1), cg = new THREE.OctahedronGeometry(0.26, 0);
   const rng = mulberry32(55);
   const spots = [];
   const Q = LOC.quarry;
   for (let i = 0; i < 16; i++) { const a = rng() * 6.28, d = 6 + rng() * 26; const roll = rng(); spots.push([Q.x + Math.cos(a) * d, Q.z + Math.sin(a) * d, roll < 0.55 ? 'copper' : roll < 0.9 ? 'iron' : 'star']); }
-  for (let i = 0; i < 4; i++) { const a = rng() * 6.28; spots.push([Math.cos(a) * (58 + rng() * 15), Math.sin(a) * (58 + rng() * 15), 'copper']); }
+  for (let i = 0; i < 4; i++) { const a = rng() * 6.28; spots.push([Math.cos(a) * (74 + rng() * 15), Math.sin(a) * (74 + rng() * 15), 'copper']); }
   for (let i = 0; i < 12; i++) { const a = rng() * 6.28, d = 250 + rng() * 45; spots.push([Math.cos(a) * d, Math.sin(a) * d, rng() < 0.55 ? 'iron' : 'star']); }
   for (let i = 0; i < 3; i++) { const a = rng() * 6.28; spots.push([LOC.ruins.x + Math.cos(a) * 52, LOC.ruins.z + Math.sin(a) * 52, 'star']); }
   for (const [x, z, type] of spots) {
     const y = terrainHeight(x, z);
     if (y < 0.5) continue;
-    const g = new THREE.Group();
-    g.position.set(x, y - 0.2, z);
-    const rock = new THREE.Mesh(rg, rmat); rock.scale.set(1.3, 1.1, 1.2); rock.castShadow = rock.receiveShadow = true;
-    g.add(rock);
-    const cr = new THREE.Group();
-    for (let k = 0; k < 7; k++) {
-      const m = new THREE.Mesh(cg, cmat[type]);
-      const a = rng() * 6.28, el = 0.25 + rng() * 0.9;
-      m.position.set(Math.cos(a) * Math.cos(el) * 1.15, Math.sin(el) * 0.75 + 0.1, Math.sin(a) * Math.cos(el) * 1.1);
-      m.rotation.set(rng() * 3, rng() * 3, rng() * 3);
-      m.scale.set(1, 1.6 + rng(), 1).multiplyScalar(0.7 + rng() * 0.6);
-      m.castShadow = true;
-      cr.add(m);
-    }
-    g.add(cr);
-    scene.add(g);
-    addCollider({ x, z, r: 1.25, top: y + 0.8, walk: false });
-    ores.push({ x, z, y, type, g, cr, alive: true, respawn: 0 });
+    spawnOre(scene, x, z, type, y, rng);
   }
 }
 export function setOre(o, alive) { o.alive = alive; o.cr.visible = alive; }
 
 // ---------- chests ----------
-function buildChests(scene) {
-  const tx = textures();
-  const wood = new THREE.MeshStandardMaterial({ color: 0x8a6a48, map: tx.wood, normalMap: tx.woodN, roughness: 0.8 });
-  const gold = new THREE.MeshStandardMaterial({ color: 0xd8b25a, metalness: 0.9, roughness: 0.3 });
-  const R = LOC.ruins;
-  const spots = [[R.x - 2, R.z - 3.8, 3], [R.x + 30, R.z + 14, 2], [R.x - 28, R.z - 20, 2], [218, 52, 2], [188, 10, 1], [-160, -138, 1], [62, -142, 1], [112, 128, 1], [-60, 200, 1]];
-  for (const [x, z, tier] of spots) {
+let chestKit = null;
+export function spawnChest(scene, x, z, tier, rot = Math.atan2(-x, -z) + 0.4, o = {}) {
+  if (!chestKit) {
+    const tx = textures();
+    chestKit = {
+      wood: new THREE.MeshStandardMaterial({ color: 0x8a6a48, map: tx.wood, normalMap: tx.woodN, roughness: 0.8 }),
+      gold: new THREE.MeshStandardMaterial({ color: 0xd8b25a, metalness: 0.9, roughness: 0.3 }),
+    };
+  }
+  const wood = o.wood || chestKit.wood, gold = o.gold || chestKit.gold;
+  {
     const g = new THREE.Group();
     const y = groundAt(x, z);
     g.position.set(x, y, z);
-    g.rotation.y = Math.atan2(-x, -z) + 0.4;
+    g.rotation.y = rot;
     const base = new THREE.Mesh(boxGeo(1.1, 0.6, 0.7), wood); base.position.y = 0.3;
     const lid = new THREE.Group(); lid.position.set(0, 0.6, -0.35);
     const lm = new THREE.Mesh(boxGeo(1.12, 0.24, 0.72), wood); lm.position.set(0, 0.12, 0.35);
@@ -536,8 +556,15 @@ function buildChests(scene) {
     g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     scene.add(g);
     addCollider({ box: true, x, z, hx: 0.6, hz: 0.4, c: Math.cos(g.rotation.y), s: Math.sin(g.rotation.y), top: y + 0.62, walk: true });
-    chests.push({ x, z, y, tier, g, lid, open: false, openT: 0, respawn: 0 });
+    const c = Object.assign({ x, z, y, tier, g, lid, open: false, openT: 0, respawn: 0 }, o.extra || {});
+    chests.push(c);
+    return c;
   }
+}
+function buildChests(scene) {
+  const R = LOC.ruins;
+  const spots = [[R.x - 2, R.z - 3.8, 3], [R.x + 30, R.z + 14, 2], [R.x - 28, R.z - 20, 2], [218, 52, 2], [188, 10, 1], [-160, -138, 1], [62, -142, 1], [112, 128, 1], [-60, 200, 1]];
+  for (const [x, z, tier] of spots) spawnChest(scene, x, z, tier);
 }
 
 // ---------- village ----------
@@ -554,8 +581,8 @@ function buildVillage(scene) {
     coal: new THREE.MeshStandardMaterial({ color: 0x220800, emissive: 0xff5a14, emissiveIntensity: 2.4 }),
     lantern: new THREE.MeshStandardMaterial({ color: 0x302010, emissive: 0xffb050, emissiveIntensity: 0.4 }),
   };
-  W.winMat = M.win; W.lanternMat = M.lantern;
-  const add = (parent, geo, mat, x, y, z, ry = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.y = ry; m.castShadow = true; m.receiveShadow = true; parent.add(m); return m; };
+  W.winMat = M.win; W.lanternMat = M.lantern; W.vM = M; W.houses = [];
+  const add =(parent, geo, mat, x, y, z, ry = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.y = ry; m.castShadow = true; m.receiveShadow = true; parent.add(m); return m; };
   const groundY = 3;
 
   const houses = [[0, 27, 9, 7, 3.2], [97, 28, 8, 6.5, 3], [183, 27, 10, 7, 3.4], [254, 29, 7.5, 6, 3], [320, 28, 8.5, 6.5, 3.1]];
@@ -582,6 +609,9 @@ function buildVillage(scene) {
     fires.push({ x: 0, y: 0, z: 0, smoke: true, ref: g, lx: w * 0.3, ly: 0.8 + hw + w * 0.3 + 1.4, lz: -d * 0.2 });
     scene.add(g);
     addCollider({ box: true, x, z, hx: (w + 0.5) / 2, hz: (d + 0.5) / 2, c: Math.cos(rot), s: Math.sin(rot), top: 99, bottom: -99 });
+    // the door, a step out in front of it, in world space (villagers walk home to it at night)
+    const lx = w * 0.18, lz = d / 2 + 1.4;
+    W.houses.push({ x, z, rot, door: { x: x + lx * Math.cos(rot) + lz * Math.sin(rot), z: z - lx * Math.sin(rot) + lz * Math.cos(rot) } });
   }
   // well
   {
@@ -650,12 +680,13 @@ function buildVillage(scene) {
   {
     const posts = [], rails = [];
     const gaps = [56, 138, 228, 280].map(d => d * Math.PI / 180);
-    for (let a = 0; a < Math.PI * 2; a += 0.075) {
-      if (gaps.some(gp => Math.abs(wrapAngle(a - gp)) < 0.16)) continue;
-      const x = Math.cos(a) * 38, z = Math.sin(a) * 38;
+    const FR = 58, step = 2.9 / FR, gw = 0.11;
+    for (let a = 0; a < Math.PI * 2; a += step) {
+      if (gaps.some(gp => Math.abs(wrapAngle(a - gp)) < gw)) continue;
+      const x = Math.cos(a) * FR, z = Math.sin(a) * FR;
       posts.push([x, terrainHeight(x, z), z]);
-      const a2 = a + 0.075; if (gaps.some(gp => Math.abs(wrapAngle(a2 - gp)) < 0.16)) continue;
-      const x2 = Math.cos(a2) * 38, z2 = Math.sin(a2) * 38;
+      const a2 = a + step; if (gaps.some(gp => Math.abs(wrapAngle(a2 - gp)) < gw)) continue;
+      const x2 = Math.cos(a2) * FR, z2 = Math.sin(a2) * FR;
       rails.push([(x + x2) / 2, (terrainHeight(x, z) + terrainHeight(x2, z2)) / 2, (z + z2) / 2, Math.atan2(-(z2 - z), x2 - x)]);
     }
     const pm = new THREE.InstancedMesh(boxGeo(0.18, 1.4, 0.18), M.wood, posts.length);
@@ -778,7 +809,7 @@ export function setGrassCount(n) { if (W.grass) W.grass.geometry.instanceCount =
 
 const _sd = new THREE.Vector3();
 const cDay = new THREE.Color(0x9db3c6), cSet = new THREE.Color(0xd09a78), cNight = new THREE.Color(0x0b1322), cTmp = new THREE.Color();
-const hSkyD = new THREE.Color(0xc4dcff), hSkyN = new THREE.Color(0x2a3a66), hGrD = new THREE.Color(0x5d5040), hGrN = new THREE.Color(0x10121a);
+const hSkyD = new THREE.Color(0xc4dcff), hSkyN = new THREE.Color(0x2a3a66), hGrD = new THREE.Color(0x5d5040), hGrN = new THREE.Color(0x10121a), cGrey = new THREE.Color();
 export function updateWorld(dt, cam, scene) {
   const isDay = G.tod > 0.23 && G.tod < 0.77;
   if (!G.paused) G.tod = (G.tod + dt / (isDay ? 960 : 420)) % 1;
@@ -786,7 +817,8 @@ export function updateWorld(dt, cam, scene) {
   _sd.set(Math.cos(ang), Math.sin(ang), 0.42).normalize();
   const sy = _sd.y;
   const dayF = smoothstep(-0.12, 0.16, sy);
-  W.night = 1 - dayF; W.sunDir = _sd;
+  W.night = 1 - dayF; W.sunDir = _sd; G.night = W.night;
+  const dim = G.dim || 0, wet = G.wet || 0; // overcast and rain from the weather
   W.skyU.sunPosition.value.copy(_sd);
   W.skyU.rayleigh.value = lerp(3.0, 1.5, smoothstep(0, 0.5, sy));
   W.skyU.turbidity.value = lerp(9, 5.5, smoothstep(0, 0.5, sy));
@@ -804,20 +836,33 @@ export function updateWorld(dt, cam, scene) {
     L.intensity = 0.7 * smoothstep(-0.04, -0.25, sy);
   }
   L.target.position.set(px, p.y, pz);
-  W.hemi.intensity = lerp(0.4, 0.55, dayF);
-  scene.environmentIntensity = lerp(0.12, 0.38, dayF);
+  L.intensity *= 1 - dim * 0.62;
+  W.hemi.intensity = lerp(0.4, 0.55, dayF) * (1 - dim * 0.25);
+  scene.environmentIntensity = lerp(0.12, 0.38, dayF) * (1 - dim * 0.4);
   W.hemi.color.lerpColors(hSkyN, hSkyD, dayF);
   W.hemi.groundColor.lerpColors(hGrN, hGrD, dayF);
   const sunset = clamp(1 - Math.abs(sy) / 0.28, 0, 1);
   cTmp.copy(cNight).lerp(cDay, dayF).lerp(cSet, sunset * 0.5 * smoothstep(-0.2, 0, sy));
+  if (dim > 0) cTmp.lerp(cGrey.setRGB(0.36, 0.4, 0.44).multiplyScalar(0.25 + dayF * 0.75), dim * 0.7);
   scene.fog.color.copy(cTmp);
   scene.fog.density = lerp(0.0036, 0.00135, dayF) + (G.fogBoost || 0);
-  W.stars.material.opacity = W.night * W.night;
+  W.stars.material.opacity = W.night * W.night * (1 - dim);
   W.stars.position.copy(p);
   W.dome.position.copy(p); W.dome.material.uniforms.uO.value = smoothstep(0.15, 0.85, W.night) * 0.92;
   W.moon.position.set(p.x - _sd.x * 1400, p.y - _sd.y * 1400, p.z - _sd.z * 1400);
-  W.moon.material.opacity = smoothstep(0.2, 0.7, W.night);
-  G.renderer.toneMappingExposure = lerp(1.05, 0.62, dayF) * (G.exposureMul || 1);
+  W.moon.material.opacity = smoothstep(0.2, 0.7, W.night) * (1 - dim * 0.8);
+  G.renderer.toneMappingExposure = lerp(1.05, 0.62, dayF) * (G.exposureMul || 1) * (1 - wet * 0.08);
+  // below ground: no sky, no sun; torchlight, a faint cold fill and thick dark air
+  const inside = !!G.indoor;
+  W.sky.visible = W.stars.visible = W.dome.visible = W.moon.visible = !inside;
+  if (W.grass) W.grass.visible = !inside;
+  if (inside) {
+    L.intensity = 0;
+    W.hemi.intensity = 0.55; W.hemi.color.setRGB(0.5, 0.46, 0.5); W.hemi.groundColor.setRGB(0.2, 0.14, 0.1);
+    scene.environmentIntensity = 0.05;
+    scene.fog.color.setRGB(0.02, 0.016, 0.013); scene.fog.density = 0.022;
+    G.renderer.toneMappingExposure = 1.0 * (G.exposureMul || 1);
+  }
   W.winMat.emissiveIntensity = lerp(0.25, 2.6, W.night);
   W.lanternMat.emissiveIntensity = lerp(0.3, 4, W.night);
   for (const l of W.lamps) l.intensity = W.night * 16;

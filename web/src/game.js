@@ -1,6 +1,6 @@
 // Character progression: skills, stats, passive tree, inventory, quests and saving
 import { G, on, emit, ri, rr, pick, clamp } from './util.js';
-import { makeItem, makeLegendary, addItemStats, rollRarity, SLOTS } from './items.js';
+import { makeItem, makeLegendary, makeSetItem, addItemStats, rollRarity, SLOTS, SETS } from './items.js';
 
 export const SKILLS = [
   { id: 'melee', name: 'Melee', col: '#e0644a', desc: 'Raises melee damage. Trained by striking foes.' },
@@ -10,7 +10,16 @@ export const SKILLS = [
   { id: 'woodcutting', name: 'Woodcutting', col: '#7fbf55', desc: 'Chop trees for logs. Ironbark needs level 15.' },
   { id: 'mining', name: 'Mining', col: '#c8ad80', desc: 'Mine ore veins. Iron needs 15, Starsilver needs 30.' },
   { id: 'smithing', name: 'Smithing', col: '#e5a440', desc: 'Forge gear at the Hearthmere forge. Higher levels forge finer items.' },
+  { id: 'fishing', name: 'Fishing', col: '#5ab4d8', desc: 'Fish the rippling spots of Stillwater Mere. The far shore holds bigger fish from level 20.' },
+  { id: 'cooking', name: 'Cooking', col: '#e07a3a', desc: 'Cook fish and meat at the forge, campfires or the inn hearth. Higher levels burn less.' },
+  { id: 'alchemy', name: 'Alchemy', col: '#9ad04a', desc: 'Pick herbs and brew draughts and elixirs at Wren\'s cauldron.' },
 ];
+// Standing-stone blessings: one at a time, chosen at the Ninefold Stones
+export const BLESS = {
+  ox: { name: 'Stone of the Ox', desc: '+15% Melee Damage and +30 maximum Life', stats: { mdmg: 15, life: 30 } },
+  owl: { name: 'Stone of the Owl', desc: '+15% Spell Damage and +25% Mana Regeneration', stats: { sdmg: 15, mregen: 25 } },
+  hare: { name: 'Stone of the Hare', desc: '+8% Movement Speed, +4% Critical Strike Chance and +20 Stamina', stats: { ms: 8, crit: 4, stam: 20 } },
+};
 const XP = [0, 0];
 { let pts = 0; for (let l = 1; l < 100; l++) { pts += Math.floor(l + 300 * Math.pow(2, l / 7)); XP[l + 1] = Math.floor(pts / 4); } }
 export const xpFor = L => XP[clamp(L, 1, 99)];
@@ -71,8 +80,10 @@ function freshProfile() {
   const jerk = makeItem(1, 0, 'chest'); jerk.base = jerk.name = 'Padded Jerkin'; jerk.armor = 12;
   return {
     v: 1, t: Date.now(), xp, inv: [], eq: { weapon: sword, offhand: focus, chest: jerk }, gold: 25,
-    mats: { logs: 0, copper: 0, iron: 0, star: 0 }, pots: { hp: 3, mp: 2 }, passives: [0], qp: 0,
+    mats: Object.fromEntries(Object.keys(MAT).map(k => [k, 0])), pots: { hp: 3, mp: 2 }, passives: [0], qp: 0,
     quests: {}, found: { village: true }, kills: {}, pos: null, tod: 0.33, life: null, mana: null, played: 0,
+    food: {}, elix: {}, stash: [], buffs: [], blessing: null, shrines: {}, lore: {}, maps: {}, bounty: null,
+    diary: { done: {}, claimed: {} }, cnt: {}, flags: {},
   };
 }
 export function newGame() { for (const k of Object.keys(P)) delete P[k]; Object.assign(P, freshProfile()); recalc(); }
@@ -84,6 +95,7 @@ export function loadProfile(data) {
   P.mats = Object.assign(f.mats, data.mats || {});
   P.pots = Object.assign(f.pots, data.pots || {});
   P.inv = (data.inv || []).slice(0, INV_MAX);
+  P.diary = Object.assign(f.diary, data.diary || {});
   recalc();
 }
 
@@ -93,6 +105,12 @@ export function computeStats(eqOverride) {
   for (const s of SLOTS) if (eq[s]) addItemStats(acc, eq[s]);
   if (eq.ring2) addItemStats(acc, eq.ring2);
   for (const id of P.passives || []) { const st = PT[id].stats; for (const k in st) acc[k] = (acc[k] || 0) + st[k]; }
+  const addSt = st => { for (const k in st) acc[k] = (acc[k] || 0) + st[k]; };
+  for (const b of P.buffs || []) addSt(b.stats);
+  if (P.blessing && BLESS[P.blessing]) addSt(BLESS[P.blessing].stats);
+  if (P.flags && P.flags.diaryMaster) addSt({ mdmg: 5, sdmg: 5 });
+  const sc = setCounts(eq);
+  for (const [id, n] of Object.entries(sc)) { if (n >= 2) addSt(SETS[id].b2); if (n >= 4) addSt(SETS[id].b4); }
   const s = {};
   s.maxLife = Math.max(10, Math.round((50 + lvl('vitality') * 7 + acc.life) * (1 + acc.lifePct / 100)));
   s.maxMana = Math.max(10, Math.round((40 + lvl('sorcery') * 3 + acc.mana) * (1 + acc.manaPct / 100)));
@@ -112,6 +130,7 @@ export function computeStats(eqOverride) {
   s.dr = Math.min(0.6, acc.dr / 100 + lvl('defence') * 0.003);
   s.gold = acc.gold / 100;
   s.uniq = acc.uniq;
+  s.xpPct = acc.xpPct || 0; s.mf = acc.mf || 0; s.sets = sc;
   s.kind = w ? w.kind : 'fist';
   s.dps = (s.wdmg[0] + s.wdmg[1]) / 2 * s.meleeMult * s.aps * (1 + s.crit / 100 * (s.critMult - 1));
   return s;
@@ -136,7 +155,7 @@ export function compareItem(it) {
 // ---------- xp ----------
 export function addXp(id, amt) {
   if (!amt || amt <= 0) return;
-  amt = Math.round(amt * 10) / 10;
+  amt = Math.round(amt * (1 + (S.xpPct || 0) / 100) * 10) / 10;
   const before = lvl(id), cbBefore = combatLevel();
   P.xp[id] = (P.xp[id] || 0) + amt;
   emit('xp', id, amt);
@@ -171,7 +190,14 @@ export function sellItem(idx) {
   const it = P.inv[idx]; if (!it) return 0;
   P.inv.splice(idx, 1); P.gold += it.value; emit('inv'); return it.value;
 }
-export const MAT = { logs: { name: 'Logs', price: 3 }, copper: { name: 'Copper Ore', price: 5 }, iron: { name: 'Iron Ore', price: 12 }, star: { name: 'Starsilver Ore', price: 30 } };
+export const MAT = {
+  logs: { name: 'Logs', price: 3, cat: 'ore' }, copper: { name: 'Copper Ore', price: 5, cat: 'ore' }, iron: { name: 'Iron Ore', price: 12, cat: 'ore' }, star: { name: 'Starsilver Ore', price: 30, cat: 'ore' },
+  perch: { name: 'Mere Perch', price: 4, cat: 'food' }, trout: { name: 'Silver Trout', price: 9, cat: 'food' }, eel: { name: 'Bog Eel', price: 16, cat: 'food' }, glimmer: { name: 'Glimmerfin', price: 32, cat: 'food' },
+  hare: { name: 'Raw Hare', price: 3, cat: 'food' }, venison: { name: 'Raw Venison', price: 8, cat: 'food' },
+  glowcap: { name: 'Glowcap', price: 4, cat: 'herb' }, sunpetal: { name: 'Sunpetal', price: 5, cat: 'herb' }, bloodmoss: { name: 'Bloodmoss', price: 9, cat: 'herb' }, wraithbloom: { name: 'Wraithbloom', price: 16, cat: 'herb' },
+  hide: { name: 'Hide', price: 6, cat: 'hide' },
+};
+export function setCounts(eq = P.eq) { const c = {}; for (const s of SLOTS) { const it = eq[s]; if (it && it.set) c[it.set] = (c[it.set] || 0) + 1; } return c; }
 
 // ---------- quests ----------
 export const QUESTS = [
@@ -186,9 +212,9 @@ export const QUESTS = [
     done: 'The hunters will sleep easier. You are becoming a true warden of Hearthmere, whether you wanted the title or not.', reward: { gold: 140, xp: { melee: 900, sorcery: 900 }, item: [6, 2] } },
   { id: 'barrow', name: 'Bones of the Barrow', target: 'ruins', kill: 'skeleton', n: 10,
     intro: 'The Barrow of Ash lies far to the south-west. Something there wakes the dead, and the Bonewalkers wander farther each night. Break ten of them. Beware the floating embers; they burn.',
-    done: 'Ten fewer. But the source remains: an armoured shape upon the dais, the old Warden of the barrow. He does not rest because he cannot.', reward: { gold: 220, xp: { melee: 1500, defence: 900 }, item: [9, 2] } },
+    done: 'Ten fewer. But the source remains: the old Warden of the barrow, keeping his vigil in the halls beneath the dais. He does not rest because he cannot.', reward: { gold: 220, xp: { melee: 1500, defence: 900 }, item: [9, 2] } },
   { id: 'warden', name: 'The Ashen Warden', target: 'ruins', kill: 'boss', n: 1,
-    intro: 'Go to the dais at the heart of the Barrow and end the Ashen Warden. Watch the ground: when the stone glows red beneath you, move, or be crushed. Hearthmere will remember your name.',
+    intro: 'The Warden has withdrawn beneath his barrow. Take the stair on the dais down into the burial halls, past the traps his keepers left, and end him in his vigil chamber. Watch the ground: when the stone glows red beneath you, move, or be crushed.',
     done: 'It is done, then. The embers over the barrow have gone dark. You have earned more than gold, but take it all the same, and this relic from our oldest vault.', reward: { gold: 600, xp: { melee: 4000, sorcery: 4000, vitality: 2000 }, legendary: true } },
 ];
 export function questState(id) { return P.quests[id]; }
@@ -224,6 +250,7 @@ function progress(fn) {
 }
 on('kill', e => {
   P.kills[e.type] = (P.kills[e.type] || 0) + 1;
+  if (e.alpha) P.kills.alpha = (P.kills.alpha || 0) + 1;
   progress((q, st) => { if (q.kill === e.type) { st.c = Math.min(q.n, st.c + 1); return true; } });
 });
 on('gather', (kind, n) => {
@@ -240,8 +267,10 @@ export function rollDrops(e) {
   const out = [];
   const elite = e.elite ? (e.elite.tier === 2 ? 2 : 1) : 0;
   const isBoss = e.type === 'boss';
-  let n = isBoss ? 4 : elite ? 1 + elite : Math.random() < 0.3 ? 1 : 0;
-  for (let i = 0; i < n; i++) out.push(makeItem(e.lvl + ri(0, 1), rollRarity(isBoss ? 3 : elite)));
+  const night = (G.night || 0) > 0.5 ? 1 : 0, mf = (S.mf || 0) + night;
+  let n = isBoss ? 4 : elite ? 1 + elite : Math.random() < 0.3 + night * 0.1 ? 1 : 0;
+  for (let i = 0; i < n; i++) out.push(makeItem(e.lvl + ri(0, 1), rollRarity((isBoss ? 3 : elite) + mf)));
+  if (Math.random() < (isBoss ? 0.5 : elite === 2 ? 0.08 : elite ? 0.025 : 0.003) * (1 + mf * 0.5)) out.push(makeSetItem(e.lvl + ri(0, 2)));
   if (isBoss && !P.found.wardenLeg) { P.found.wardenLeg = true; out.push(makeLegendary(pick(['emberheart', 'wardenoath', 'galeborn', 'thornwhisper', 'stormcoil']), e.lvl)); }
   else if (isBoss && Math.random() < 0.5) out.push(makeItem(e.lvl, 3));
   return out;

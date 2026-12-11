@@ -132,6 +132,8 @@ h3{font-size:15px;color:var(--gold);margin:4px 0 8px;letter-spacing:.03em}
 .islot.r1{border-color:#4a66d6;box-shadow:inset 0 0 12px rgba(80,120,255,.3)}
 .islot.r2{border-color:#c9a830;box-shadow:inset 0 0 12px rgba(255,210,60,.3)}
 .islot.r3{border-color:#ff8a22;box-shadow:inset 0 0 16px rgba(255,130,30,.45),0 0 8px rgba(255,120,20,.35)}
+.islot.r4{border-color:#4fd46b;box-shadow:inset 0 0 14px rgba(80,220,110,.4),0 0 6px rgba(80,220,110,.25)}
+.islot[data-sel]{outline:2px solid #ffe2a0;outline-offset:1px}
 .islot:not(.empty):hover{filter:brightness(1.3)}
 .eqc .islot{margin:auto}
 .inv{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
@@ -212,6 +214,33 @@ svg.tree .tl{font:700 .7px Cinzel;text-anchor:middle}
 .tt-dim{color:#8a7f6a;font-size:13px;margin-top:4px}
 .tt-c .up{color:#8fe07a}.tt-c .down{color:#ff7a6a}
 .tt-v{color:#e8c060;font-size:13px;margin-top:6px}
+.tt-set{border-top:1px solid #3a2e1e;padding-top:5px;margin-top:5px;color:#5f7a62}
+.tt-set .sn{color:#4fd46b;font-weight:700}.tt-set .on{color:#bfe8c4}.tt-set .act{color:#4fd46b}
+/* crafting, stash, board */
+.recipes{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}
+.rrow{display:flex;gap:10px;align-items:center;background:#1a140e;border:1px solid #4a3c26;border-radius:6px;padding:8px 12px}
+.rrow.locked{opacity:.55}.rrow.ready{border-color:#8fc86a;background:#1a2012}
+.rrow .rn{flex:1;display:flex;flex-direction:column;gap:2px;min-width:0}
+.rrow .rn b{font:700 15px Cinzel;color:#efe0bd}.rrow .rn span{font-size:13.5px;color:#c7b994}
+.rrow .rn i{font-style:normal}.rrow .rn i.miss{color:#ff8a6a}
+.rrow .rc{font-size:13px;color:#e8c060;white-space:nowrap}.rrow .rb{display:flex;gap:6px;flex-shrink:0}
+.inv.stash{grid-template-columns:repeat(8,minmax(0,1fr))}
+.chip.locked{opacity:.4}
+.mats .use{cursor:pointer;border-radius:4px}.mats .use:hover{background:#2a2014;color:#fff}
+.mi.food{background:#c8823a;border-radius:40%}.mi.herb{background:#7ac04a;border-radius:50% 0}.mi.hide{background:#9a7048}.mi.elx{border-radius:50%}
+.mi.glimmer{background:#9ae8ff;box-shadow:0 0 6px #6fd0ff}.mi.wraithbloom{background:#cfe0ff;box-shadow:0 0 5px #8aa8ff}.mi.bloodmoss{background:#b0281e}.mi.glowcap{background:#6fe0f0}.mi.sunpetal{background:#ffd23a}
+.jq.diary ul{margin:6px 0 8px;padding-left:20px}.jq.diary li{color:#c7b994;font-size:14.5px;line-height:1.5}
+.jq.diary li.ok{color:#8fc86a}.jq.diary li.ok::marker{content:"✓ "}
+#quest .qh.sm{font-size:13px;margin-top:8px}#quest .qo.sm{font-size:13.5px}
+/* buffs, events, travel fade */
+#buffs{position:absolute;left:14px;top:14px;display:flex;flex-wrap:wrap;gap:6px;max-width:40vw}
+.buff{position:relative;overflow:hidden;display:flex;gap:8px;align-items:center;padding:4px 10px;background:#0c0a08d8;border:1px solid var(--c);border-radius:4px;font-size:13px;color:#efe0bd;pointer-events:auto}
+.buff::after{content:"";position:absolute;left:0;bottom:0;height:2px;width:calc(var(--k)*100%);background:var(--c)}
+.buff i{font-style:normal;color:#c7b994}
+#event{position:absolute;left:14px;top:52px;padding:8px 14px;background:linear-gradient(#3a120cf0,#1c0906f0);border:1px solid #c8502a;border-radius:6px;box-shadow:0 0 18px rgba(255,80,30,.25)}
+#event .et{font:700 15px Cinzel;color:#ffb07a}#event .es{font-size:14px;color:#efe0bd}
+#fade{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity .4s;z-index:40}
+#fade.on{opacity:1}
 /* full-screen menus */
 .screen{position:fixed;inset:0;display:grid;place-items:center;z-index:30}
 #title{background:radial-gradient(ellipse at 50% 30%,transparent 30%,rgba(5,4,3,.75) 80%),linear-gradient(transparent 50%,rgba(5,4,3,.85))}
@@ -252,6 +281,8 @@ svg.tree .tl{font:700 .7px Cinzel;text-anchor:middle}
   <div id="target" class="hidden"><div id="tName"></div><div class="tbar"><i id="tFill"></i></div><div id="tLvl"></div></div>
   <div id="zone"></div>
   <div id="quest"></div>
+  <div id="buffs"></div>
+  <div id="event" class="hidden"></div>
   <div id="xpdrops"></div>
   <div id="lvlup"></div>
   <div id="vign"></div>
@@ -270,7 +301,7 @@ svg.tree .tl{font:700 .7px Cinzel;text-anchor:middle}
 
 <div id="book" class="panel hidden" role="dialog" aria-label="Character">
   <header><div id="bookTabs">
-    <button data-tab="hero">Hero</button><button data-tab="skills">Skills</button><button data-tab="tree">Passives</button><button data-tab="journal">Journal</button><button data-tab="map">Map</button>
+    <button data-tab="hero">Hero</button><button data-tab="skills">Skills</button><button data-tab="tree">Passives</button><button data-tab="journal">Journal</button><button data-tab="diary">Diary</button><button data-tab="map">Map</button>
   </div><span style="flex:1"></span><span class="bookhint"><kbd>Tab</kbd> to close</span><button class="x" data-close aria-label="Close">×</button></header>
   <div class="pbody" id="bookBody"></div>
 </div>
@@ -286,7 +317,12 @@ svg.tree .tl{font:700 .7px Cinzel;text-anchor:middle}
   <header><h2>The Hearthmere Forge</h2><button class="x" data-close aria-label="Close">×</button></header>
   <div class="pbody" id="forgeBody"></div>
 </div>
+<div id="craft" class="panel hidden" role="dialog" style="width:min(780px,96vw)">
+  <header><h2 id="craftTitle"></h2><span class="dim" id="craftSub"></span><span style="flex:1"></span><button class="x" data-close aria-label="Close">×</button></header>
+  <div class="pbody" id="craftBody"></div>
+</div>
 <div id="tip" class="hidden"></div>
+<div id="fade"></div>
 
 <div id="pause" class="screen hidden">
   <div class="panel">
@@ -308,7 +344,8 @@ svg.tree .tl{font:700 .7px Cinzel;text-anchor:middle}
         <kbd>Right mouse</kbd><span>Firebolt</span>
         <kbd>1 – 5</kbd><span>Spells and skills</span>
         <kbd>Q / R</kbd><span>Healing / Mana Draught</span>
-        <kbd>E</kbd><span>Interact: talk, loot, chop, mine, open</span>
+        <kbd>C</kbd><span>Eat cooked food (heals over time)</span>
+        <kbd>E</kbd><span>Interact: talk, loot, chop, mine, fish, pick herbs, open</span>
         <kbd>Tab</kbd><span>Hero, skills, passives, journal and map</span>
       </div>
       <div class="btnrow"><button class="btn sm ghost" id="btnAbandon">Start a new character</button></div>
@@ -341,7 +378,8 @@ svg.tree .tl{font:700 .7px Cinzel;text-anchor:middle}
       <kbd>F</kbd><span>Power attack</span>
       <kbd>1 – 5</kbd><span>Firebolt, Frost Nova, Earthsplitter, Mend, Stormlash</span>
       <kbd>Q / R</kbd><span>Drink Healing / Mana Draught</span>
-      <kbd>E</kbd><span>Talk, loot, chop trees, mine ore, open chests</span>
+      <kbd>C</kbd><span>Eat cooked food</span>
+      <kbd>E</kbd><span>Talk, loot, chop, mine, fish, pick herbs, open chests</span>
       <kbd>Tab</kbd><span>Hero, skills, passives, journal and map</span>
       <kbd>Esc</kbd><span>Pause and settings</span>
     </div>

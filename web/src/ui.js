@@ -1,7 +1,9 @@
 // HUD, menus, dialogue, trading, forging, the passive tree and the map
 import { G, on, emit, esc, fmt, clamp, rr, ri, wrapAngle } from './util.js';
 import { P, S, SKILLS, lvl, xpFor, combatLevel, PT, STAT_TEXT, passivePoints, canAllocate, allocate, resetPassives, equip, unequip, sellItem, MAT, QUESTS, nextQuest, acceptQuest, turnIn, save, addXp, addItem, compareItem, INV_MAX, recalc } from './game.js';
-import { itemIcon, tooltip, RARITY, SLOT_NAME, makeItem, makeLegendary } from './items.js';
+import { itemIcon, tooltip, RARITY, SLOT_NAME, makeItem, makeLegendary, AFFIX } from './items.js';
+import { FOOD, foodCount, ELIXIR, drinkElixir, eatFood, MAPS, SHRINES, bountyProgress, bountyReady, BY_ID } from './content.js';
+import { openTalkExtra, diaryHTML, journalExtraHTML, wireJournalExtra, openReforge, openCook } from './panels.js';
 import { LOC, W, GW, SIZE } from './world.js';
 import { SPELLS, player as pl, refreshWeapon, respawn } from './player.js';
 import { dropItem } from './loot.js';
@@ -9,7 +11,8 @@ import { sfx, setVolumes } from './audio.js';
 import * as fx from './fx.js';
 
 const $ = id => document.getElementById(id);
-const IC = {
+export const IC = {
+  food: '<svg viewBox="0 0 48 48"><path d="M6 26c6-10 22-14 34-4-4 2-5 4-5 6s1 4 5 6c-12 10-28 6-34-4z" fill="#c8823a" stroke="#3a2210" stroke-width="2"/><path d="M14 24c4-3 10-4 16-1" stroke="#ffd08a" stroke-width="2" fill="none"/><circle cx="12" cy="27" r="1.6" fill="#2a1408"/></svg>',
   firebolt: '<svg viewBox="0 0 48 48"><defs><radialGradient id="fb" cy=".7"><stop offset="0" stop-color="#fff4b0"/><stop offset=".5" stop-color="#ff9a2a"/><stop offset="1" stop-color="#a8240a"/></radialGradient></defs><path d="M24 4c3 9 13 12 11 25-1 8-6 13-11 13S12 37 13 29c1-6 5-7 5-13 4 3 4 7 4 9 3-6 0-14 2-21z" fill="url(#fb)"/></svg>',
   nova: '<svg viewBox="0 0 48 48"><g stroke="#bfe6ff" stroke-width="3" stroke-linecap="round"><path d="M24 5v38M7.5 14.5l33 19M7.5 33.5l33-19"/><path d="M24 11l-4-4M24 11l4-4M24 37l-4 4M24 37l4 4" stroke-width="2"/></g><circle cx="24" cy="24" r="5" fill="#e8f6ff"/></svg>',
   slam: '<svg viewBox="0 0 48 48"><path d="M14 6h16l-2 14h-12z" fill="#b9a07a" stroke="#3a2c1c" stroke-width="1.5"/><path d="M22 20v8" stroke="#6b4a2c" stroke-width="4"/><path d="M4 40h40M10 40l6-6 4 6 6-8 5 8 5-5 4 5" stroke="#e2c38a" stroke-width="2.5" fill="none"/></svg>',
@@ -26,15 +29,18 @@ const SKI = {
   woodcutting: '<path d="M12 42L34 12" stroke="#7a5532" stroke-width="5" stroke-linecap="round"/><path d="M28 6c9-1 14 6 12 13l-9-3-4-5z" fill="#cfd6dc" stroke="#555" stroke-width="1"/>',
   mining: '<path d="M14 42L30 18" stroke="#7a5532" stroke-width="5" stroke-linecap="round"/><path d="M10 14c10-8 24-8 30 4-10-4-20-4-30-4z" fill="#b8bec6" stroke="#555" stroke-width="1"/>',
   smithing: '<path d="M8 30h32l-4 6H12z" fill="#7a7e86"/><path d="M14 36h20v6H14z" fill="#55585e"/><path d="M28 8l10 10-4 4-10-10z" fill="#c9a44a"/><path d="M26 16L12 30" stroke="#7a5532" stroke-width="4" stroke-linecap="round"/>',
+  fishing: '<path d="M6 26c6-9 20-12 30-4l6-6v20l-6-6C26 38 12 35 6 26z" fill="#5ab4d8" stroke="#dff4ff" stroke-width="1.5"/><circle cx="14" cy="25" r="2" fill="#0b2030"/>',
+  cooking: '<path d="M8 22h32v6c0 8-7 14-16 14S8 36 8 28z" fill="#6a6e76" stroke="#d8dce2" stroke-width="1.5"/><path d="M4 22h40" stroke="#d8dce2" stroke-width="3" stroke-linecap="round"/><path d="M18 16c-2-3 2-5 0-9M26 16c-2-3 2-5 0-9" stroke="#e07a3a" stroke-width="2.5" fill="none" stroke-linecap="round"/>',
+  alchemy: '<path d="M19 6h10v12l11 18c2 4 0 7-4 7H12c-4 0-6-3-4-7l11-18z" fill="#2a3a18" stroke="#e0f0c0" stroke-width="1.5"/><path d="M12 32h24l3 5c1 2 0 3-2 3H11c-2 0-3-1-2-3z" fill="#9ad04a"/><circle cx="21" cy="28" r="2" fill="#c8ff8a"/>',
 };
 const skIcon = id => `<svg viewBox="0 0 48 48">${SKI[id]}</svg>`;
 
 // ---------- HUD ----------
 const hud = {};
 export function initUI() {
-  for (const id of ['hud', 'lifeFill', 'lifeTxt', 'manaFill', 'manaTxt', 'stamFill', 'stam', 'bar', 'cbLvl', 'goldTxt', 'cstrip', 'target', 'tName', 'tFill', 'tLvl', 'zone', 'quest', 'xpdrops', 'prompt', 'cross', 'log', 'vign', 'boss', 'bossFill', 'bossName', 'lvlup', 'book', 'dialog', 'tip', 'pause', 'title', 'death', 'resume', 'trade', 'forge']) hud[id] = $(id);
+  for (const id of ['hud', 'lifeFill', 'lifeTxt', 'manaFill', 'manaTxt', 'stamFill', 'stam', 'bar', 'cbLvl', 'goldTxt', 'cstrip', 'target', 'tName', 'tFill', 'tLvl', 'zone', 'quest', 'xpdrops', 'prompt', 'cross', 'log', 'vign', 'boss', 'bossFill', 'bossName', 'lvlup', 'book', 'dialog', 'tip', 'pause', 'title', 'death', 'resume', 'trade', 'forge', 'craft', 'buffs', 'event', 'fade']) hud[id] = $(id);
   hud.bar.innerHTML = SPELLS.map((s, i) => `<div class="slot" data-sp="${i}" data-tip="sp${i}"><span class="k">${s.key}</span>${IC[s.id]}<div class="cd"></div></div>`).join('') +
-    `<div class="sep"></div><div class="slot pot" data-tip="hp"><span class="k">Q</span>${IC.hp}<span class="n" id="hpN"></span><div class="cd"></div></div><div class="slot pot" data-tip="mp"><span class="k">R</span>${IC.mp}<span class="n" id="mpN"></span><div class="cd"></div></div>`;
+    `<div class="sep"></div><div class="slot pot" data-tip="hp"><span class="k">Q</span>${IC.hp}<span class="n" id="hpN"></span><div class="cd"></div></div><div class="slot pot" data-tip="mp"><span class="k">R</span>${IC.mp}<span class="n" id="mpN"></span><div class="cd"></div></div><div class="slot pot" data-tip="food"><span class="k">C</span>${IC.food}<span class="n" id="foodN"></span><div class="cd"></div></div>`;
   hud.slots = [...hud.bar.querySelectorAll('.slot')];
   // compass ticks
   const marks = [['N', 0], ['NE', 45], ['E', 90], ['SE', 135], ['S', 180], ['SW', 225], ['W', 270], ['NW', 315]];
@@ -79,12 +85,14 @@ let bannerT;
 function showBanner(html) { hud.lvlup.innerHTML = html; hud.lvlup.classList.add('show'); clearTimeout(bannerT); bannerT = setTimeout(() => hud.lvlup.classList.remove('show'), 3200); }
 on('questdone', () => sfx('quest'));
 on('quest', () => updateQuestTracker());
-on('inv', () => { if (G.ui === 'book') renderBook(); if (G.ui === 'trade') renderTrade(); if (G.ui === 'forge') renderForge(); });
+on('inv', () => { if (P.bounty && P.bounty.active.some(b => BY_ID[b.id].bring)) updateQuestTracker(); if (G.ui === 'book') renderBook(); if (G.ui === 'trade') renderTrade(); if (G.ui === 'forge') renderForge(); });
 on('equip', () => refreshWeapon());
 on('stats', () => { if (G.ui === 'book') renderBook(); });
 on('hurt', () => { hud.vign.classList.remove('hit'); void hud.vign.offsetWidth; hud.vign.classList.add('hit'); });
 on('death', () => { G.ui = 'death'; hud.death.classList.remove('hidden'); document.exitPointerLock?.(); });
 on('talk', id => openTalk(id));
+on('zonebanner', L => showZone(L));
+on('lore', () => { if (G.ui === 'book') renderBook(); });
 on('drop', it => dropItem(it, pl.pos.x, pl.pos.z));
 let bossRef = null;
 on('bossaggro', e => { bossRef = e; });
@@ -97,13 +105,15 @@ function showZone(L) {
 
 export function updateQuestTracker() {
   const q = QUESTS.find(q => P.quests[q.id] && P.quests[q.id].s !== 'done');
-  if (!q) { const nq = nextQuest(); hud.quest.innerHTML = nq ? `<div class="qh">New task</div><div class="qo">Speak with Elder Maren in Hearthmere</div>` : ''; return; }
+  const bl = (P.bounty ? P.bounty.active : []).map(a => `<div class="qo sm${bountyReady(a) ? ' ready' : ''}">${esc(BY_ID[a.id].name)}: ${esc(bountyReady(a) ? 'return to the board' : bountyProgress(a))}</div>`).join('');
+  const bh = bl ? `<div class="qh sm">Bounties</div>${bl}` : '';
+  if (!q) { const nq = nextQuest(); hud.quest.innerHTML = (nq ? `<div class="qh">New task</div><div class="qo">Speak with Elder Maren in Hearthmere</div>` : '') + bh; return; }
   const st = P.quests[q.id];
   let obj;
   if (st.s === 'ready') obj = 'Return to Elder Maren';
   else if (q.gather) obj = `Logs ${st.c.logs}/${q.gather.logs} · Ore ${st.c.ore}/${q.gather.ore}`;
   else obj = `Slay ${q.kill === 'boss' ? 'the Ashen Warden' : ({ wolf: 'Duskfangs', ghoul: 'Mire Ghouls', skeleton: 'Bonewalkers' })[q.kill]} ${st.c}/${q.n}`;
-  hud.quest.innerHTML = `<div class="qh">${esc(q.name)}</div><div class="qo${st.s === 'ready' ? ' ready' : ''}">${esc(obj)}</div>`;
+  hud.quest.innerHTML = `<div class="qh">${esc(q.name)}</div><div class="qo${st.s === 'ready' ? ' ready' : ''}">${esc(obj)}</div>` + bh;
 }
 
 function questTarget() {
@@ -159,7 +169,7 @@ export function updateHUD(dt) {
   } else hud.target.classList.add('hidden');
   // prompt
   const f = pl.focus;
-  const ptxt = f && !pl.action ? f.label : pl.action ? (pl.action.kind === 'tree' ? 'Chopping… (move to stop)' : 'Mining… (move to stop)') : '';
+  const ptxt = f && !pl.action ? f.label : pl.action ? (pl.action.label || (pl.action.kind === 'tree' ? 'Chopping… (move to stop)' : 'Mining… (move to stop)')) : '';
   if (hud.prompt.dataset.t !== ptxt) { hud.prompt.dataset.t = ptxt; hud.prompt.innerHTML = ptxt ? (pl.action ? esc(ptxt) : `<kbd>E</kbd> ${esc(ptxt)}`) : ''; }
   hud.cross.classList.toggle('on', !!t || !!f);
   // hotbar
@@ -171,12 +181,18 @@ export function updateHUD(dt) {
   }
   hud.slots[SPELLS.length].style.setProperty('--p', Math.max(0, pl.potCd) / 1.5);
   hud.slots[SPELLS.length + 1].style.setProperty('--p', Math.max(0, pl.potCd) / 1.5);
+  hud.slots[SPELLS.length + 2].style.setProperty('--p', Math.max(0, pl.foodCd || 0) / 1.2);
   hudT -= dt;
   if (hudT <= 0) {
     hudT = 0.2;
     hud.lifeTxt.textContent = `${Math.ceil(pl.life)} / ${S.maxLife}`;
     hud.manaTxt.textContent = `${Math.floor(pl.mana)} / ${S.maxMana}`;
-    $('hpN').textContent = P.pots.hp; $('mpN').textContent = P.pots.mp;
+    $('hpN').textContent = P.pots.hp; $('mpN').textContent = P.pots.mp; $('foodN').textContent = foodCount();
+    hud.slots[SPELLS.length + 2].classList.toggle('off', !foodCount());
+    hud.buffs.innerHTML = (P.buffs || []).map((b, i) => `<div class="buff" data-tip="buff:${i}" style="--c:${b.col};--k:${Math.max(0, b.t / b.max)}"><span>${esc(b.name.replace(/^(Shrine of |Elixir of (the )?|Stone of the )/, ''))}</span><i>${b.t >= 60 ? Math.ceil(b.t / 60) + 'm' : Math.ceil(b.t) + 's'}</i></div>`).join('');
+    const ev = G.event;
+    hud.event.classList.toggle('hidden', !ev);
+    if (ev) hud.event.innerHTML = `<div class="et">${esc(ev.title)}</div><div class="es">${esc(ev.text(ev))}</div>`;
     const pts = passivePoints();
     hud.cbLvl.innerHTML = `Combat ${combatLevel()}${pts > 0 ? ` · <span class="pts">${pts} passive point${pts > 1 ? 's' : ''} (Tab)</span>` : ''}`;
     hud.goldTxt.textContent = fmt(P.gold) + ' gold';
@@ -214,9 +230,14 @@ function tipFor(k, el) {
   if (k.startsWith('sp')) { const s = SPELLS[+k.slice(2)]; return `<div class="tt-h">${esc(s.name)}</div><div class="tt-b">Key ${s.key} · ${s.cost} ${s.res === 'mana' ? 'mana' : 'stamina'} · ${s.cd}s cooldown</div><div class="tt-a">${esc(s.desc)}</div>`; }
   if (k === 'hp') return `<div class="tt-h">Healing Draught</div><div class="tt-a">Restores 55% of life over 2.5 seconds. You carry ${P.pots.hp}.</div>`;
   if (k === 'mp') return `<div class="tt-h">Mana Draught</div><div class="tt-a">Restores 60% of mana over 2.5 seconds. You carry ${P.pots.mp}.</div>`;
-  if (k.startsWith('inv:')) { const it = P.inv[+k.slice(4)]; return it ? tooltip(it, compareItem(it)) + `<div class="tt-dim">${G.ui === 'trade' ? 'Click to sell' : 'Click to equip · Right-click to drop'}</div>` : ''; }
-  if (k.startsWith('eq:')) { const it = P.eq[k.slice(3)]; return it ? tooltip(it) + '<div class="tt-dim">Click to unequip</div>' : `<div class="tt-h">${SLOT_NAME[k.slice(3)]}</div><div class="tt-dim">Empty</div>`; }
-  if (k.startsWith('shop:')) { const it = shop.stock[+k.slice(5)]; return it ? tooltip(it, compareItem(it)) + `<div class="tt-dim">Buy for ${it.value * 4} gold</div>` : ''; }
+  if (k === 'food') { const have = Object.entries(FOOD).filter(([f]) => P.food[f] > 0); return `<div class="tt-h">Food</div><div class="tt-a">Press C to eat the meal that best fits your wounds. Food heals over 6 seconds.</div><div class="tt-s">${have.map(([f, d]) => `<div>${esc(d.name)} ×${P.food[f]} <b>heals ${d.heal}</b></div>`).join('') || '<div>No cooked food. Cook fish or meat at a fire.</div>'}</div>`; }
+  if (k.startsWith('elx:')) { const e = ELIXIR[k.slice(4)]; return `<div class="tt-h">${esc(e.name)}</div><div class="tt-a">${esc(e.desc)}</div><div class="tt-dim">Click to drink</div>`; }
+  if (k.startsWith('fd:')) { const f = FOOD[k.slice(3)]; return `<div class="tt-h">${esc(f.name)}</div><div class="tt-a">Heals ${f.heal} life over 6 seconds. Click or press C to eat.</div>`; }
+  if (k.startsWith('buff:')) { const b = P.buffs[+k.slice(5)]; return b ? `<div class="tt-h">${esc(b.name)}</div><div class="tt-a">${Object.entries(b.stats).map(([s, v]) => `<div>${esc(STAT_TEXT[s] ? STAT_TEXT[s](v) : s === 'xpPct' ? `+${v}% experience` : s === 'gold' ? `+${v}% gold found` : s === 'mf' ? 'Finer item drops' : s)}</div>`).join('')}</div><div class="tt-dim">${Math.ceil(b.t)} seconds left</div>` : ''; }
+  if (k.startsWith('st:')) { const it = P.stash[+k.slice(3)]; return it ? tooltip(it, compareItem(it), P.eq) + '<div class="tt-dim">Click to take</div>' : ''; }
+  if (k.startsWith('inv:')) { const it = P.inv[+k.slice(4)]; return it ? tooltip(it, compareItem(it), P.eq) + `<div class="tt-dim">${G.ui === 'trade' ? 'Click to sell' : G.ui === 'craft' ? (G.craftMode === 'stash' ? 'Click to store' : 'Click to choose') : 'Click to equip · Right-click to drop'}</div>` : ''; }
+  if (k.startsWith('eq:')) { const it = P.eq[k.slice(3)]; return it ? tooltip(it, null, P.eq) + '<div class="tt-dim">Click to unequip</div>' : `<div class="tt-h">${SLOT_NAME[k.slice(3)]}</div><div class="tt-dim">Empty</div>`; }
+  if (k.startsWith('shop:')) { const it = shop.stock[+k.slice(5)]; return it ? tooltip(it, compareItem(it), P.eq) + `<div class="tt-dim">Buy for ${it.value * 4} gold</div>` : ''; }
   if (k.startsWith('sk:')) {
     const id = k.slice(3), sk = SKILLS.find(s => s.id === id), L = lvl(id), xp = P.xp[id] || 0;
     return `<div class="tt-h">${sk.name} ${L}</div><div class="tt-a">${esc(sk.desc)}</div><div class="tt-s"><div>Experience <b>${fmt(Math.floor(xp))}</b></div>${L < 99 ? `<div>Next level at <b>${fmt(xpFor(L + 1))}</b></div><div>Remaining <b>${fmt(Math.ceil(xpFor(L + 1) - xp))}</b></div>` : ''}</div>`;
@@ -227,7 +248,7 @@ function tipFor(k, el) {
     const st = P.passives.includes(n.id) ? 'Allocated' : canAllocate(n.id) ? 'Click to allocate' : passivePoints() > 0 ? 'Not connected' : 'No points available';
     return `<div class="tt-h" style="color:${n.kind === 'key' ? '#ff9a3a' : n.kind === 'notable' ? '#f3d250' : '#e8dcc0'}">${esc(n.name)}</div><div class="tt-b">${n.kind === 'key' ? 'Keystone' : n.kind === 'notable' ? 'Notable' : n.kind === 'start' ? 'Start' : 'Passive'}</div><div class="tt-a">${lines}</div><div class="tt-dim">${st}</div>`;
   }
-  if (k.startsWith('mat:')) { const m = MAT[k.slice(4)]; return `<div class="tt-h">${m.name}</div><div class="tt-a">Used at the forge. Odo buys it for ${m.price} gold each.</div>`; }
+  if (k.startsWith('mat:')) { const m = MAT[k.slice(4)]; const use = { ore: 'Used at the forge.', food: 'Cook it at a fire, or sell it.', herb: 'Brewed at Wren\'s cauldron.', hide: 'Brakka works it into leather armour.' }[m.cat]; return `<div class="tt-h">${m.name}</div><div class="tt-a">${use} Odo buys it for ${m.price} gold each.</div>`; }
   return '';
 }
 
@@ -242,11 +263,12 @@ export function openUI(name) {
 export function closeUI() {
   if (G.ui === 'death') return;
   hideTip();
-  for (const id of ['book', 'dialog', 'trade', 'forge', 'pause']) hud[id].classList.add('hidden');
+  for (const id of ['book', 'dialog', 'trade', 'forge', 'pause', 'craft']) hud[id].classList.add('hidden');
   G.ui = null; G.paused = false;
   hud.hud.classList.remove('dim');
   lockPointer();
 }
+export { dialog, hideTip, slotHTML, matsHTML };
 export function lockPointer() {
   const c = document.getElementById('c');
   if (G.freeLook) { hud.resume.classList.add('hidden'); return; }
@@ -275,9 +297,11 @@ function renderBook() {
   if (bookTab === 'hero') body.innerHTML = heroHTML();
   else if (bookTab === 'skills') body.innerHTML = skillsHTML();
   else if (bookTab === 'tree') body.innerHTML = treeHTML();
-  else if (bookTab === 'journal') body.innerHTML = journalHTML();
+  else if (bookTab === 'journal') body.innerHTML = journalHTML() + journalExtraHTML();
+  else if (bookTab === 'diary') body.innerHTML = diaryHTML();
   else if (bookTab === 'map') { body.innerHTML = '<div class="mapwrap"><canvas id="mapC" width="700" height="700"></canvas></div><div class="tt-dim center">Locations appear once discovered. The gold marker shows your current task.</div>'; drawMap($('mapC')); }
   wireBook(body);
+  wireJournalExtra(body, renderBook);
 }
 function slotHTML(it, tip, extra = '') {
   return it ? `<div class="islot r${it.rarity}" data-tip="${tip}" ${extra}>${itemIcon(it)}</div>` : `<div class="islot empty" data-tip="${tip}" ${extra}></div>`;
@@ -288,7 +312,10 @@ function invGrid(sellMode) {
   return h + '</div>';
 }
 function matsHTML() {
-  return `<div class="mats">${Object.entries(MAT).map(([k, m]) => `<span data-tip="mat:${k}"><i class="mi ${k}"></i>${m.name} <b>${P.mats[k]}</b></span>`).join('')}<span><i class="mi hp"></i>Draughts <b>${P.pots.hp}</b>/<b>${P.pots.mp}</b></span><span class="gold"><i class="mi gold"></i><b>${fmt(P.gold)}</b> gold</span></div>`;
+  const mats = Object.entries(MAT).filter(([k, m]) => m.cat === 'ore' || P.mats[k] > 0).map(([k, m]) => `<span data-tip="mat:${k}"><i class="mi ${k} ${m.cat}"></i>${m.name} <b>${P.mats[k]}</b></span>`).join('');
+  const food = Object.entries(FOOD).filter(([k]) => P.food[k] > 0).map(([k, f]) => `<span class="use" data-food="${k}" data-tip="fd:${k}"><i class="mi food"></i>${f.name} <b>${P.food[k]}</b></span>`).join('');
+  const elx = Object.entries(ELIXIR).filter(([k]) => P.elix[k] > 0).map(([k, e]) => `<span class="use" data-elx="${k}" data-tip="elx:${k}"><i class="mi elx" style="background:${e.col}"></i>${e.name} <b>${P.elix[k]}</b></span>`).join('');
+  return `<div class="mats">${mats}${food}${elx}<span><i class="mi hp"></i>Draughts <b>${P.pots.hp}</b>/<b>${P.pots.mp}</b></span><span class="gold"><i class="mi gold"></i><b>${fmt(P.gold)}</b> gold</span></div>`;
 }
 function heroHTML() {
   const eqs = [['amulet', 'helm', null], ['weapon', 'chest', 'offhand'], ['gloves', 'boots', 'ring']];
@@ -303,7 +330,7 @@ function heroHTML() {
     <div class="col"><h3>Equipment</h3><div class="eqgrid">${eqs.flat().map(s => s ? `<div class="eqc"><div class="eql">${SLOT_NAME[s]}</div>${slotHTML(P.eq[s], 'eq:' + s, `data-eq="${s}"`)}</div>` : '<div></div>').join('')}</div>
       <h3>Attributes</h3><dl class="stats">${st.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl></div>
     <div class="col"><h3>Pack <span class="dim">${P.inv.length}/${INV_MAX}</span></h3>${invGrid()}${matsHTML()}
-      <div class="hint">Click an item to equip it. Right-click to drop it. Odo the trader buys anything you don't need.</div></div></div>`;
+      <div class="hint">Click an item to equip it. Right-click to drop it. Odo the trader buys anything you don't need. Click food to eat it (or press C) and elixirs to drink them. Spare gear can wait in your stash by the well.</div></div></div>`;
 }
 function skillsHTML() {
   const total = SKILLS.reduce((a, s) => a + lvl(s.id), 0);
@@ -348,6 +375,8 @@ function wireBook(body) {
   body.querySelectorAll('[data-eq]').forEach(el => el.addEventListener('click', () => { if (P.eq[el.dataset.eq]) { sfx('click'); unequip(el.dataset.eq); hideTip(); } }));
   body.querySelectorAll('[data-pt]').forEach(el => el.addEventListener('click', () => { if (allocate(+el.dataset.pt)) { sfx('level'); renderBook(); } else sfx('deny'); }));
   const rb = body.querySelector('#ptReset'); if (rb) rb.addEventListener('click', () => { resetPassives(); sfx('click'); renderBook(); });
+  body.querySelectorAll('[data-food]').forEach(el => el.addEventListener('click', () => { eatFood(el.dataset.food); hideTip(); renderBook(); }));
+  body.querySelectorAll('[data-elx]').forEach(el => el.addEventListener('click', () => { drinkElixir(el.dataset.elx); hideTip(); renderBook(); }));
 }
 
 // ---------- map ----------
@@ -377,6 +406,16 @@ function drawMap(cv) {
     ctx.fillStyle = '#e8d6a8'; ctx.beginPath(); ctx.arc(x, y, 3.5, 0, 7); ctx.fill();
     ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(15,10,5,0.85)'; ctx.strokeText(L.name, x, y - 12); ctx.fillText(L.name, x, y - 12);
   }
+  for (const s of SHRINES) if ((P.shrines[s.id] || {}).found) {
+    const [x, y] = toM(s.x, s.z); ctx.fillStyle = `rgb(${s.col.map(c => Math.round(Math.min(1, c / 2.8) * 255)).join(',')})`; ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(x, y - 6); ctx.lineTo(x + 4.5, y); ctx.lineTo(x, y + 6); ctx.lineTo(x - 4.5, y); ctx.closePath(); ctx.fill(); ctx.stroke();
+  }
+  for (const [id, m] of Object.entries(MAPS)) if (P.maps[id] === 1) {
+    const [x, y] = toM(m.x + ((id.charCodeAt(0) * 7) % 9 - 4), m.z + ((id.charCodeAt(1) * 5) % 9 - 4));
+    ctx.strokeStyle = 'rgba(200,30,20,0.85)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x - 6, y - 6); ctx.lineTo(x + 6, y + 6); ctx.moveTo(x + 6, y - 6); ctx.lineTo(x - 6, y + 6); ctx.stroke();
+    ctx.lineWidth = 1.5; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.arc(x, y, 14, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+  }
+  if (G.event && G.event.x < 900) { const [x, y] = toM(G.event.x, G.event.z); ctx.fillStyle = '#ff5a3a'; ctx.font = '900 20px Cinzel, serif'; ctx.strokeStyle = '#000'; ctx.lineWidth = 3; ctx.strokeText('!', x, y + 7); ctx.fillText('!', x, y + 7); }
   const qt = questTarget();
   if (qt) { const [x, y] = toM(qt.x, qt.z); ctx.fillStyle = '#ffd24a'; ctx.strokeStyle = '#3a2a08'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, y - 9); ctx.lineTo(x + 7, y); ctx.lineTo(x, y + 9); ctx.lineTo(x - 7, y); ctx.closePath(); ctx.fill(); ctx.stroke(); }
   const [px, py] = toM(pl.pos.x, pl.pos.z);
@@ -387,6 +426,7 @@ function drawMap(cv) {
 
 // ---------- dialogue ----------
 function dialog(name, title, text, options) {
+  if (G.ui && G.ui !== 'dialog') { for (const id of ['book', 'trade', 'forge', 'craft']) hud[id].classList.add('hidden'); G.ui = null; }
   if (G.ui !== 'dialog') openUI('dialog');
   hud.dialog.classList.remove('hidden');
   $('dlgName').textContent = name; $('dlgTitle').textContent = title;
@@ -402,6 +442,7 @@ const LORE = 'Gloamreach was a march of watchfires once. The Wardens kept them l
 function openTalk(id) {
   if (id === 'merchant') { openTrade(); return; }
   if (id === 'smith') { openForge(); return; }
+  if (id !== 'elder') { openTalkExtra(id); return; }
   const ready = QUESTS.find(q => P.quests[q.id] && P.quests[q.id].s === 'ready');
   const active = QUESTS.find(q => P.quests[q.id] && P.quests[q.id].s === 'active');
   const nq = nextQuest();
@@ -446,7 +487,7 @@ function renderTrade() {
     </div>
     <h3>Curiosities <span class="dim">restocks every 5 minutes</span></h3>
     <div class="inv shop">${shop.stock.map((it, i) => it ? slotHTML(it, 'shop:' + i, `data-shop="${i}"`) : '<div class="islot empty"></div>').join('')}</div>
-    <div class="btnrow"><button class="btn sm" id="sellMats">Sell all ore and logs</button><button class="btn sm" id="sellCommon">Sell all Common items</button></div></div>
+    <div class="btnrow"><button class="btn sm" id="sellMats">Sell all ore and logs</button><button class="btn sm" id="sellGoods">Sell fish, meat, herbs and hides</button><button class="btn sm" id="sellCommon">Sell all Common items</button></div></div>
     <div class="col"><h3>Your pack <span class="dim">click to sell</span></h3>${invGrid()}${matsHTML()}</div></div>`;
   body.querySelectorAll('[data-buy]').forEach(b => b.addEventListener('click', () => {
     const k = b.dataset.buy, cost = k === 'hp5' ? 90 : 20;
@@ -462,8 +503,12 @@ function renderTrade() {
   }));
   body.querySelectorAll('[data-inv]').forEach(el => el.addEventListener('click', () => { const v = sellItem(+el.dataset.inv); if (v) { sfx('coin'); hideTip(); renderTrade(); } }));
   $('sellMats').addEventListener('click', () => {
-    let g = 0; for (const [k, m] of Object.entries(MAT)) { g += P.mats[k] * m.price; P.mats[k] = 0; }
+    let g = 0; for (const [k, m] of Object.entries(MAT)) if (m.cat === 'ore') { g += P.mats[k] * m.price; P.mats[k] = 0; }
     if (g) { P.gold += g; sfx('coin'); emit('msg', `Sold materials for ${g} gold.`); } renderTrade();
+  });
+  $('sellGoods').addEventListener('click', () => {
+    let g = 0; for (const [k, m] of Object.entries(MAT)) if (m.cat !== 'ore') { g += P.mats[k] * m.price; P.mats[k] = 0; }
+    if (g) { P.gold += g; sfx('coin'); emit('msg', `Sold goods for ${g} gold.`); } renderTrade();
   });
   $('sellCommon').addEventListener('click', () => {
     let g = 0; P.inv = P.inv.filter(it => { if (it.rarity === 0) { g += it.value; return false; } return true; });
@@ -473,24 +518,29 @@ function renderTrade() {
 
 // ---------- forging ----------
 const FORGE = [
+  { id: 'leather', name: 'Leather', req: 1, cost: { hide: 3, logs: 1 }, il: 4, xp: 40, slots: ['helm', 'chest', 'gloves', 'boots'], bonus: ['ms', 'stam', 'regen'] },
   { id: 'copper', name: 'Copper', req: 1, cost: { copper: 3, logs: 2 }, il: 3, xp: 45 },
   { id: 'iron', name: 'Iron', req: 15, cost: { iron: 3, logs: 3 }, il: 9, xp: 120 },
   { id: 'star', name: 'Starsilver', req: 30, cost: { star: 3, logs: 4 }, il: 16, xp: 280 },
 ];
 const FSLOTS = ['weapon', 'offhand', 'helm', 'chest', 'gloves', 'boots'];
-let fSel = { slot: 'weapon', tier: 0 };
+let fSel = { slot: 'weapon', tier: 1 };
 function openForge() { openUI('forge'); hud.forge.classList.remove('hidden'); renderForge(); }
 function renderForge() {
   const sm = lvl('smithing');
   const body = $('forgeBody');
   const t = FORGE[fSel.tier];
+  if (t.slots && !t.slots.includes(fSel.slot)) fSel.slot = t.slots[0];
   const can = sm >= t.req && Object.entries(t.cost).every(([k, v]) => P.mats[k] >= v);
   body.innerHTML = `<p class="dlgtext">Brakka wipes soot from her brow. "Bring metal and wood and I'll keep the fire hot. The hammer is yours." Higher Smithing raises the item level and the chance of magic, rare and legendary work.</p>
-  <h3>Forge a</h3><div class="chips">${FSLOTS.map(s => `<button class="chip ${fSel.slot === s ? 'on' : ''}" data-fs="${s}">${SLOT_NAME[s]}</button>`).join('')}</div>
+  <div class="btnrow" style="margin:0 0 10px"><button class="btn sm" id="goReforge">Reforge an item</button><button class="btn sm" id="goCook">Cook at the forge fire</button></div>
+  <h3>Forge a</h3><div class="chips">${FSLOTS.map(s => `<button class="chip ${fSel.slot === s ? 'on' : ''} ${t.slots && !t.slots.includes(s) ? 'locked' : ''}" data-fs="${s}">${SLOT_NAME[s]}</button>`).join('')}</div>
   <h3>From</h3><div class="tiers">${FORGE.map((f, i) => `<button class="tier ${fSel.tier === i ? 'on' : ''} ${sm < f.req ? 'locked' : ''}" data-ft="${i}"><b>${f.name}</b><span>Smithing ${f.req}</span><span>${Object.entries(f.cost).map(([k, v]) => `<i class="${P.mats[k] >= v ? '' : 'miss'}">${v} ${MAT[k].name.split(' ')[0].toLowerCase()}</i>`).join(' · ')}</span><span>Item level ${f.il + Math.floor(sm / 10)}+</span></button>`).join('')}</div>
   ${matsHTML()}
   <div class="btnrow"><button class="btn" id="doForge" ${can ? '' : 'disabled'}>Strike the anvil</button><span class="dim">Smithing ${sm}</span></div>`;
-  body.querySelectorAll('[data-fs]').forEach(b => b.addEventListener('click', () => { fSel.slot = b.dataset.fs; sfx('click'); renderForge(); }));
+  body.querySelectorAll('[data-fs]').forEach(b => b.addEventListener('click', () => { if (t.slots && !t.slots.includes(b.dataset.fs)) { sfx('deny'); emit('msg', 'Leather makes helms, body armour, gloves and boots.', 'warn'); return; } fSel.slot = b.dataset.fs; sfx('click'); renderForge(); }));
+  $('goReforge').addEventListener('click', () => { sfx('click'); openReforge(); });
+  $('goCook').addEventListener('click', () => { sfx('click'); openCook('forge'); });
   body.querySelectorAll('[data-ft]').forEach(b => b.addEventListener('click', () => { fSel.tier = +b.dataset.ft; sfx('click'); renderForge(); }));
   $('doForge').addEventListener('click', () => {
     if (P.inv.length >= INV_MAX) { sfx('deny'); emit('msg', 'Your pack is full.', 'warn'); return; }
@@ -498,6 +548,12 @@ function renderForge() {
     const r = Math.random(), s = sm;
     const rar = r < 0.01 + s * 0.0003 ? 3 : r < 0.12 + s * 0.004 ? 2 : r < 0.6 ? 1 : 0;
     const it = makeItem(t.il + Math.floor(sm / 10) + ri(0, 2), rar, fSel.slot);
+    if (t.bonus) {
+      it.base = { helm: 'Hide Cap', chest: 'Hide Jerkin', gloves: 'Hide Gloves', boots: 'Hide Boots' }[it.slot];
+      if (rar === 0) it.name = it.base; else if (rar === 1) it.name = it.name.split(' ')[0] + ' ' + it.base;
+      const k = t.bonus.find(b => !it.affixes.some(a => a.k === b) && AFFIX[b].slots.includes(it.slot)) || t.bonus.find(b => !it.affixes.some(a => a.k === b));
+      if (k) it.affixes.push({ k, v: AFFIX[k].roll(it.ilvl) });
+    }
     addItem(it); addXp('smithing', t.xp);
     sfx('mine'); setTimeout(() => sfx('mine'), 180); if (rar === 3) sfx('legend');
     emit('msg', `You forge ${it.name}.`, 'loot', it.rarity);

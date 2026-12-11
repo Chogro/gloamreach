@@ -6,6 +6,7 @@ export const RARITY = [
   { name: 'Magic', color: '#7d9bff' },
   { name: 'Rare', color: '#f3d250' },
   { name: 'Legendary', color: '#ff8c22' },
+  { name: 'Set', color: '#4fd46b' },
 ];
 export const SLOTS = ['weapon', 'offhand', 'helm', 'chest', 'gloves', 'boots', 'ring', 'amulet'];
 export const SLOT_NAME = { weapon: 'Weapon', offhand: 'Off-hand', helm: 'Helm', chest: 'Body Armour', gloves: 'Gloves', boots: 'Boots', ring: 'Ring', amulet: 'Amulet' };
@@ -66,9 +67,29 @@ export const LEGENDARY = {
 
 const RARE_A = ['Gloom', 'Dread', 'Storm', 'Ash', 'Grave', 'Rune', 'Blood', 'Ember', 'Hollow', 'Wraith', 'Iron', 'Dusk', 'Bramble', 'Raven', 'Frost'];
 const RARE_B = { weapon: ['Bite', 'Edge', 'Song', 'Fang', 'Cleaver', 'Thirst'], offhand: ['Eye', 'Heart', 'Lantern', 'Sphere'], helm: ['Crown', 'Visage', 'Dome', 'Cowl'], chest: ['Shell', 'Hide', 'Mantle', 'Carapace'], gloves: ['Grip', 'Clutch', 'Fist', 'Hold'], boots: ['Stride', 'Tread', 'Track', 'Pace'], ring: ['Loop', 'Coil', 'Circle', 'Band'], amulet: ['Charm', 'Locket', 'Talisman', 'Ward'] };
-const MAGIC_PRE = { life: 'Hale', mana: 'Azure', armor: 'Sturdy', mdmg: 'Cruel', sdmg: 'Arcane', flat: 'Jagged', crit: 'Keen', critm: 'Vicious', aspd: 'Swift', ms: 'Fleet', regen: 'Mending', leech: 'Leeching', mregen: 'Lucid', stam: 'Tireless', gold: 'Gilded', dr: 'Warded' };
+export const MAGIC_PRE = { life: 'Hale', mana: 'Azure', armor: 'Sturdy', mdmg: 'Cruel', sdmg: 'Arcane', flat: 'Jagged', crit: 'Keen', critm: 'Vicious', aspd: 'Swift', ms: 'Fleet', regen: 'Mending', leech: 'Leeching', mregen: 'Lucid', stam: 'Tireless', gold: 'Gilded', dr: 'Warded' };
 
 let uid = Date.now() % 1e7;
+// Item sets: wear 2 or 4 pieces of one set for its bonuses
+export const SETS = {
+  vigil: { name: "Lantern-Warden's Vigil", pieces: { helm: 'Vigil Helm', chest: 'Vigil Hauberk', gloves: 'Vigil Gauntlets', boots: 'Vigil Greaves' }, b2: { life: 60, armor: 50 }, b4: { mdmg: 25, dr: 10 } },
+  seer: { name: 'Raiment of the Gloam Seer', pieces: { helm: 'Seer Cowl', chest: 'Seer Robe', offhand: 'Seer Lantern', amulet: 'Seer Pendant' }, b2: { sdmg: 25, mana: 40 }, b4: { sdmg: 35, mregen: 50, crit: 5 } },
+  stalker: { name: "Duskstalker's Leathers", pieces: { chest: 'Duskstalker Jerkin', gloves: 'Duskstalker Grips', boots: 'Duskstalker Boots', ring: 'Duskstalker Band' }, b2: { ms: 10, aspd: 8 }, b4: { crit: 8, critm: 40, leech: 2 } },
+};
+export const bonusText = st => Object.entries(st).map(([k, v]) => AFFIX[k].t(v)).join(', ');
+export function makeSetItem(ilvl, setId = null, slot = null) {
+  setId = setId || pick(Object.keys(SETS));
+  const S_ = SETS[setId];
+  slot = slot && S_.pieces[slot] ? slot : pick(Object.keys(S_.pieces));
+  const it = makeItem(ilvl, 0, slot);
+  it.rarity = 4; it.set = setId; it.name = S_.pieces[slot];
+  if (it.armor) it.armor = Math.round(it.armor * 1.25);
+  const pool = Object.keys(AFFIX).filter(k => !AFFIX[k].slots || AFFIX[k].slots.includes(slot));
+  it.affixes = [];
+  for (let i = 0, n = ri(2, 3); i < n && pool.length; i++) { const k = pool.splice(Math.floor(Math.random() * pool.length), 1)[0]; it.affixes.push({ k, v: AFFIX[k].roll(it.ilvl + 2) }); }
+  it.value = itemValue(it);
+  return it;
+}
 export function rollRarity(bonus = 0) {
   const r = Math.random();
   if (r < 0.012 + bonus * 0.012) return 3;
@@ -116,7 +137,7 @@ export function makeLegendary(key, ilvl) {
   it.value = itemValue(it);
   return it;
 }
-export function itemValue(it) { return Math.round((4 + it.ilvl * 2) * [1, 2.5, 5, 14][it.rarity] + it.affixes.length * 3); }
+export function itemValue(it) { return Math.round((4 + it.ilvl * 2) * [1, 2.5, 5, 14, 10][it.rarity] + it.affixes.length * 3); }
 
 // Sum an item's stats into an accumulator
 export function addItemStats(acc, it) {
@@ -142,18 +163,18 @@ const ICON = {
   ring: '<circle cx="32" cy="36" r="15" fill="none" stroke="url(#m)" stroke-width="7"/><path d="M32 12 l7 8 -7 8 -7 -8z" fill="url(#g)" stroke="#000"/>',
   amulet: '<path d="M14 8 Q32 40 50 8" fill="none" stroke="#c9a44a" stroke-width="3"/><path d="M32 30 l11 12 -11 16 -11 -16z" fill="url(#g)" stroke="#000" stroke-width="1.5"/>',
 };
-const GEM = ['#cfd5dc', '#5d86ff', '#ffd23a', '#ff7a1a'];
+const GEM = ['#cfd5dc', '#5d86ff', '#ffd23a', '#ff7a1a', '#4fd46b'];
 export function itemIcon(it) {
   const k = it.kind && ICON[it.kind] ? it.kind : it.slot;
   const gem = it.uniq === 'emberheart' ? '#ff6a1a' : it.kind === 'orb' ? '#58c8ff' : GEM[it.rarity];
   const u = "i" + it.id + "_";
-  return `<svg viewBox="0 0 64 64"><defs><linearGradient id="${u}m" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${it.rarity === 3 ? '#ffd9a0' : '#e8ecf0'}"/><stop offset="1" stop-color="${it.rarity === 3 ? '#b8641a' : '#6d747c'}"/></linearGradient><radialGradient id="${u}g"><stop offset="0" stop-color="#fff"/><stop offset=".45" stop-color="${gem}"/><stop offset="1" stop-color="#111"/></radialGradient></defs>${ICON[k].split('url(#m)').join(`url(#${u}m)`).split('url(#g)').join(`url(#${u}g)`)}</svg>`;
+  return `<svg viewBox="0 0 64 64"><defs><linearGradient id="${u}m" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${it.rarity === 3 ? '#ffd9a0' : it.rarity === 4 ? '#d8ffd8' : '#e8ecf0'}"/><stop offset="1" stop-color="${it.rarity === 3 ? '#b8641a' : it.rarity === 4 ? '#2f7a3c' : '#6d747c'}"/></linearGradient><radialGradient id="${u}g"><stop offset="0" stop-color="#fff"/><stop offset=".45" stop-color="${gem}"/><stop offset="1" stop-color="#111"/></radialGradient></defs>${ICON[k].split('url(#m)').join(`url(#${u}m)`).split('url(#g)').join(`url(#${u}g)`)}</svg>`;
 }
 
 export function avgDmg(it) { return it.dmg ? (it.dmg[0] + it.dmg[1]) / 2 : 0; }
-export function tooltip(it, cmp) {
+export function tooltip(it, cmp, eq = null) {
   const R = RARITY[it.rarity];
-  let h = `<div class="tt-h" style="color:${R.color}">${esc(it.name)}</div><div class="tt-b">${it.rarity === 2 || it.rarity === 3 ? esc(it.base) + ' · ' : ''}${R.name} ${SLOT_NAME[it.slot]}</div>`;
+  let h = `<div class="tt-h" style="color:${R.color}">${esc(it.name)}</div><div class="tt-b">${it.rarity >= 2 ? esc(it.base) + ' · ' : ''}${R.name} ${SLOT_NAME[it.slot]}</div>`;
   h += '<div class="tt-s">';
   if (it.dmg) h += `<div>Damage <b>${it.dmg[0]}–${it.dmg[1]}</b></div><div>Attacks per second <b>${(1.6 * it.spd).toFixed(2)}</b></div>`;
   if (it.spell) h += `<div>Adds <b>${it.spell[0]}–${it.spell[1]}</b> spell damage</div>`;
@@ -161,6 +182,11 @@ export function tooltip(it, cmp) {
   h += `<div class="tt-dim">Item level ${it.ilvl}</div></div>`;
   if (it.affixes.length) h += '<div class="tt-a">' + it.affixes.map(a => `<div>${esc(AFFIX[a.k].t(a.v))}</div>`).join('') + '</div>';
   if (it.uniq) { const L = LEGENDARY[it.uniq]; h += `<div class="tt-u">${esc(L.power)}</div><div class="tt-f">${esc(L.flavor)}</div>`; }
+  if (it.set) {
+    const S_ = SETS[it.set], have = eq ? Object.keys(S_.pieces).filter(s => eq[s] && eq[s].set === it.set).length : 0;
+    h += `<div class="tt-set"><div class="sn">${esc(S_.name)} (${have}/4)</div>${Object.entries(S_.pieces).map(([s, n]) => `<div class="${eq && eq[s] && eq[s].set === it.set ? 'on' : ''}">${esc(n)}</div>`).join('')}
+      <div class="${have >= 2 ? 'act' : ''}">(2) ${esc(bonusText(S_.b2))}</div><div class="${have >= 4 ? 'act' : ''}">(4) ${esc(bonusText(S_.b4))}</div></div>`;
+  }
   if (cmp && cmp.length) h += '<div class="tt-c"><div class="tt-dim">If equipped</div>' + cmp.map(c => `<div class="${c.d > 0 ? 'up' : 'down'}">${c.d > 0 ? '▲' : '▼'} ${esc(c.label)} ${c.d > 0 ? '+' : ''}${c.fmt(c.d)}</div>`).join('') + '</div>';
   h += `<div class="tt-v">Sells for ${it.value} gold</div>`;
   return h;

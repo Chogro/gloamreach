@@ -9,7 +9,7 @@ import * as fx from './fx.js';
 
 export const ground = [];
 let scene, beamGeo, beamTex, labelsEl, gemGeo, coinGeo, globeGeo;
-const RCOL = [0xd9d3c4, 0x5d86ff, 0xffd23a, 0xff7a1a];
+const RCOL = [0xd9d3c4, 0x5d86ff, 0xffd23a, 0xff7a1a, 0x4fd46b];
 
 export function initLoot(sc) {
   scene = sc;

@@ -8,6 +8,7 @@ import { ground, pickup, dropItem, dropGold } from './loot.js';
 import { makeItem, rollRarity } from './items.js';
 import * as fx from './fx.js';
 import { sfx } from './audio.js';
+import { eatFood } from './content.js';
 
 export const SPELLS = [
   { key: '1', id: 'firebolt', name: 'Firebolt', cost: 7, res: 'mana', cd: 0.42, desc: 'Hurl a bolt of fire. Also cast with Right Mouse.' },
@@ -89,6 +90,8 @@ export function initPlayer(camera) {
   cam = camera;
   buildViewmodel();
   if (P.pos) { pl.pos.set(P.pos[0], 0, P.pos[1]); } else pl.pos.set(2, 0, 12);
+  // a hero saved underground wakes at the entrance they took
+  if (pl.pos.x > 900) { const e = pl.pos.z > 250 ? W.caveExit : W.barrowExit; if (e) { pl.pos.set(e.x, 0, e.z); pl.yaw = e.yaw; } else pl.pos.set(2, 0, 12); }
   pl.pos.y = groundAt(pl.pos.x, pl.pos.z);
   pl.life = P.life ?? S.maxLife; pl.mana = P.mana ?? S.maxMana; pl.stam = S.maxStam;
   if (!(pl.life > 0)) pl.life = S.maxLife;
@@ -117,6 +120,7 @@ export function onKey(code, down) {
   else if (code === 'KeyF') tryMelee(true);
   else if (code === 'KeyQ') drinkPotion('hp');
   else if (code === 'KeyR') drinkPotion('mp');
+  else if (code === 'KeyC') eatFood();
   else if (code === 'Space') jump();
   else if (/^Digit[1-5]$/.test(code)) castSpell(+code[5] - 1);
 }
@@ -397,7 +401,11 @@ function findFocus() {
     if (sc < bs) { bs = sc; best = { kind, ref, label }; }
   };
   for (const o of ground) if ((o.type === 'item' || o.type === 'pot') && o.vy === 0) consider('loot', o, o.x, o.y, o.z, 2.8, 0.1, o.type === 'item' ? `Take ${o.item.name}` : 'Take draught');
-  for (const n of G.npcs) consider('npc', n, n.x, n.y, n.z, 3.6, 0.4, `Talk to ${n.name}`);
+  for (const n of G.npcs) if (!n.hidden) consider('npc', n, n.x, n.y, n.z, 3.6, 0.4, `Talk to ${n.name}`);
+  for (const s of G.spots) {
+    if (Math.abs(s.x - pl.pos.x) > 8 || Math.abs(s.z - pl.pos.z) > 8 || (s.on && !s.on())) continue;
+    consider('spot', s, s.x, s.y, s.z, s.range || 3, s.dot ?? 0.3, typeof s.label === 'function' ? s.label() : s.label);
+  }
   for (const c of chests) if (!c.open) consider('chest', c, c.x, c.y, c.z, 2.8, 0.4, 'Open chest');
   if (W.forge) consider('forge', W.forge, W.forge.x, W.forge.y, W.forge.z, 3.4, 0.3, 'Use the forge');
   for (const c of nearColliders(pl.pos.x, pl.pos.z)) if (c.tree && c.tree.alive) { const t = c.tree, T = TREE_T[t.type]; consider('tree', t, t.x, t.y, t.z, 2.4 + t.s * 0.5, 0.55, lvl('woodcutting') >= T.req ? `Chop ${T.name}` : `${T.name} (Woodcutting ${T.req})`); }
@@ -408,6 +416,7 @@ function interact() {
   const f = pl.focus; if (!f) return;
   if (f.kind === 'loot') pickup(f.ref);
   else if (f.kind === 'npc') emit('talk', f.ref.id);
+  else if (f.kind === 'spot') f.ref.use();
   else if (f.kind === 'forge') emit('talk', 'smith');
   else if (f.kind === 'chest') openChest(f.ref);
   else if (f.kind === 'tree' || f.kind === 'ore') {
@@ -432,6 +441,7 @@ function openChest(c) {
 }
 function updateAction(dt) {
   const a = pl.action; if (!a) return;
+  if (a.custom) { if (Math.hypot(pl.pos.x - a.x, pl.pos.z - a.z) > 0.6) { pl.action = null; return; } a.custom(dt, a); return; }
   if (Math.hypot(pl.pos.x - a.x, pl.pos.z - a.z) > 0.6 || !a.ref.alive) { pl.action = null; return; }
   a.t += dt; a.next -= dt;
   if (a.strike != null) { a.strike -= dt; if (a.strike <= 0) { a.strike = null; gatherStrike(a); } }

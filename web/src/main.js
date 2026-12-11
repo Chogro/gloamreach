@@ -15,6 +15,10 @@ import { initEnemies, updateEnemies, updateNPCs } from './enemies.js';
 import { initPlayer, updatePlayer, onMouseMove, onMouseDown, onMouseUp, onKey, player as pl, keys, refreshWeapon } from './player.js';
 import { initUI, updateHUD, toggleBook, closeUI, openPause, lockPointer, loadSettings, updateQuestTracker, hudVisible } from './ui.js';
 import { initAudio, updateAudio, sfx } from './audio.js';
+import { buildVillage2, initVillagers, updateVillage } from './village.js';
+import { buildValley, updateValley, updateValleyAlways, resetEvents } from './valley.js';
+import { buildDungeon, tagOutdoor, updateDungeon } from './dungeon.js';
+import { updateContent } from './content.js';
 
 const $ = id => document.getElementById(id);
 const frame = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
@@ -50,12 +54,19 @@ async function boot() {
   progress('Raising the hills and carving the rivers…', 0.15);
   await frame();
   await buildWorld(scene, renderer, G.settings.quality, async (t, k) => { progress(t, k); await frame(); });
+  buildVillage2(scene);
+  progress('Stocking the mere and sowing the herbs…', 0.56);
+  await frame();
+  buildValley(scene, camera);
+  tagOutdoor(scene);
+  buildDungeon(scene);
   progress('Waking the creatures of the wild…', 0.6);
   await frame();
   initFx(scene);
   initLoot(scene);
   newGame();
   initEnemies(scene);
+  initVillagers();
   initUI();
   initPlayer(camera);
 
@@ -162,6 +173,7 @@ function start(data) {
   if (data) { loadProfile(data); G.tod = typeof data.tod === 'number' ? data.tod : 0.33; }
   else { newGame(); G.tod = 0.3; }
   for (const o of ground.slice()) removeLoot(o);
+  resetEvents();
   initPlayer(camera);
   pl.dead = false; pl.cds = {}; pl.hot = [];
   if (!data) { pl.life = S.maxLife; pl.mana = S.maxMana; pl.yaw = 0.165; pl.pitch = -0.05; }
@@ -238,11 +250,16 @@ function loop() {
     updatePlayer(dt);
     camera.updateMatrixWorld(); // labels and health bars project with this frame's view, not the last one
     updateEnemies(dt);
+    updateContent(dt);
+    updateVillage(dt);
+    updateValley(dt);
+    updateDungeon(dt);
     P.played = (P.played || 0) + dt;
   } else if (!G.started) titleCamera(dt);
   if (G.started) updateLoot(live ? dt : 0, camera);
   updateNPCs(live ? dt : 0, camera);
   updateWorld(dt, camera, scene);
+  updateValleyAlways(dt);
   // fires & chimney smoke
   if (live || !G.started) {
     for (const f of fires) {
@@ -255,7 +272,7 @@ function loop() {
   }
   updateFx(live || !G.started ? dt : 0, camera);
   updateHUD(dt);
-  updateAudio(dt, W.night, pl.combatT > 0);
+  updateAudio(dt, W.night, pl.combatT > 0, G.wet || 0, G.indoor);
   grade.uniforms.uTime.value = G.t % 100;
   grade.uniforms.uLow.value = G.started && !pl.dead ? clamp(1 - pl.life / S.maxLife / 0.3, 0, 1) : pl.dead ? 1 : 0;
   composer.render();

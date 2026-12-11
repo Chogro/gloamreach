@@ -1,7 +1,8 @@
 // Creatures of Gloamreach: procedural models, spawning, AI, elites, the Ashen Warden, and village folk
 import * as THREE from 'three';
 import { G, rr, ri, pick, clamp, lerp, wrapAngle, emit, after } from './util.js';
-import { LOC, groundAt, terrainHeight, collide, WATER, addCollider } from './world.js';
+import { LOC, groundAt, terrainHeight, collide, WATER, addCollider, BARROW, CAVE } from './world.js';
+import { gainMap } from './content.js';
 import * as fx from './fx.js';
 import { sfx } from './audio.js';
 import { rollDrops, P, nextQuest } from './game.js';
@@ -14,7 +15,7 @@ function mesh(geo, mat, parent, x = 0, y = 0, z = 0) { const m = new THREE.Mesh(
 const cap = (r, l) => new THREE.CapsuleGeometry(r, l, 4, 10);
 
 // ---------- builders ----------
-function humanoid(o) {
+export function humanoid(o) {
   o = Object.assign({ skin: 0xc9a183, cloth: 0x5a4a3a, legLen: 1, armLen: 1, bulk: 1, hunch: 0, eye: null, thin: false }, o);
   const g = new THREE.Group(), p = {};
   const skin = M(o.skin, o.skinOpt || {}), cloth = M(o.cloth, o.clothOpt || {}), dark = M(o.dark || 0x2b241e);
@@ -80,6 +81,59 @@ function buildWolf() {
   const tm = mesh(cap(0.075, 0.5), fur, tail, 0, 0, -0.3); tm.rotation.x = -1.1;
   return { g, p };
 }
+function buildDeer() {
+  const g = new THREE.Group(), p = {};
+  const hide = M(0x8a6748, { roughness: 0.9 }), dark = M(0x3e2e22), pale = M(0xe2d8c4);
+  const body = new THREE.Group(); body.position.y = 1.08; g.add(body); p.body = body; p.bodyY = 1.08;
+  const torso = mesh(cap(0.26, 0.8), hide, body); torso.rotation.x = Math.PI / 2;
+  const neck = mesh(cap(0.1, 0.42), hide, body, 0, 0.3, 0.48); neck.rotation.x = 0.75;
+  const head = new THREE.Group(); head.position.set(0, 0.6, 0.66); body.add(head); p.head = head;
+  const skull = mesh(new THREE.SphereGeometry(0.13, 12, 8), hide, head); skull.scale.set(0.85, 0.9, 1.35);
+  const snout = mesh(new THREE.CylinderGeometry(0.045, 0.075, 0.2, 8), dark, head, 0, -0.04, 0.17); snout.rotation.x = Math.PI / 2;
+  for (const s of [-1, 1]) {
+    const ear = mesh(new THREE.ConeGeometry(0.05, 0.17, 5), hide, head, s * 0.1, 0.1, -0.04); ear.rotation.z = -s * 1.0;
+    mesh(new THREE.SphereGeometry(0.02, 6, 5), dark, head, s * 0.075, 0.03, 0.1);
+  }
+  if (Math.random() < 0.5) {
+    const ant = M(0xcdbb98, { roughness: 0.7 });
+    for (const s of [-1, 1]) {
+      const a = mesh(new THREE.CylinderGeometry(0.018, 0.028, 0.42, 5), ant, head, s * 0.07, 0.25, -0.02); a.rotation.z = -s * 0.45;
+      const b = mesh(new THREE.CylinderGeometry(0.012, 0.02, 0.2, 5), ant, a, 0, 0.08, 0.06); b.rotation.x = 0.8;
+      const c = mesh(new THREE.CylinderGeometry(0.01, 0.016, 0.16, 5), ant, a, s * 0.03, 0.2, 0); c.rotation.z = s * 0.6;
+    }
+  }
+  p.legs = [];
+  for (const [lx, lz] of [[-0.13, 0.4], [0.13, 0.4], [-0.13, -0.4], [0.13, -0.4]]) {
+    const lg = new THREE.Group(); lg.position.set(lx, -0.08, lz); body.add(lg);
+    mesh(cap(0.045, 0.8), hide, lg, 0, -0.47, 0);
+    mesh(new THREE.BoxGeometry(0.06, 0.07, 0.08), dark, lg, 0, -0.94, 0.01);
+    p.legs.push(lg);
+  }
+  const tail = new THREE.Group(); tail.position.set(0, 0.12, -0.52); body.add(tail); p.tail = tail;
+  mesh(new THREE.SphereGeometry(0.07, 8, 6), pale, tail, 0, 0, -0.04);
+  return { g, p };
+}
+function buildHare() {
+  const g = new THREE.Group(), p = {};
+  const fur = M(0x8c7a62, { roughness: 0.95 }), pale = M(0xe8e0d0), dark = M(0x2a2018);
+  const body = new THREE.Group(); body.position.y = 0.24; g.add(body); p.body = body; p.bodyY = 0.24;
+  const torso = mesh(new THREE.SphereGeometry(0.16, 12, 8), fur, body); torso.scale.set(0.9, 0.85, 1.35);
+  const head = new THREE.Group(); head.position.set(0, 0.13, 0.2); body.add(head); p.head = head;
+  mesh(new THREE.SphereGeometry(0.09, 10, 8), fur, head).scale.set(0.9, 0.9, 1.15);
+  for (const s of [-1, 1]) {
+    const ear = mesh(cap(0.025, 0.2), fur, head, s * 0.04, 0.17, -0.03); ear.rotation.set(-0.3, 0, -s * 0.15); ear.scale.set(1, 1, 0.5);
+    mesh(new THREE.SphereGeometry(0.014, 6, 5), dark, head, s * 0.05, 0.02, 0.07);
+  }
+  p.legs = [];
+  for (const [lx, lz, l] of [[-0.06, 0.12, 0.14], [0.06, 0.12, 0.14], [-0.08, -0.12, 0.2], [0.08, -0.12, 0.2]]) {
+    const lg = new THREE.Group(); lg.position.set(lx, -0.06, lz); body.add(lg);
+    mesh(cap(0.03, l), fur, lg, 0, -l * 0.5, 0.02);
+    p.legs.push(lg);
+  }
+  const tail = new THREE.Group(); tail.position.set(0, 0.05, -0.2); body.add(tail); p.tail = tail;
+  mesh(new THREE.SphereGeometry(0.05, 8, 6), pale, tail);
+  return { g, p };
+}
 function buildGhoul() {
   const r = humanoid({ skin: 0x6f7b5e, cloth: 0x4a3c2c, dark: 0x2e2a22, hunch: 0.55, armLen: 1.3, bulk: 0.95, eye: 0xd8e840, claws: true, sleeve: false });
   r.p.head.scale.set(0.95, 1.05, 1.1);
@@ -126,11 +180,13 @@ export const EDEF = {
   skeleton: { name: 'Bonewalker', hp: 62, dmg: [7, 12], speed: 4.0, r: 0.5, h: 1.85, range: 2.4, windup: 0.5, cd: 1.5, aggro: 22, build: buildSkeleton },
   wisp: { name: 'Cinder Wisp', hp: 40, dmg: [6, 10], speed: 4.6, r: 0.55, h: 2.4, ranged: true, cd: 2.2, aggro: 24, build: buildWisp, float: true },
   boss: { name: 'The Ashen Warden', hp: 700, dmg: [14, 22], speed: 3.8, r: 1.3, h: 4.2, range: 4.2, windup: 0.75, cd: 2.0, aggro: 26, build: buildBoss, boss: true },
+  deer: { name: 'Mistdeer', hp: 38, dmg: [0, 0], speed: 8.4, r: 0.6, h: 1.6, aggro: 15, build: buildDeer, quad: true, passive: true },
+  hare: { name: 'Brush Hare', hp: 12, dmg: [0, 0], speed: 7.6, r: 0.3, h: 0.5, aggro: 10, build: buildHare, quad: true, passive: true },
 };
 const R = LOC.ruins;
 export const REGIONS = [
   { type: 'wolf', x: 95, z: 110, r: 40, n: 7, lvl: [1, 3] },
-  { type: 'wolf', x: -82, z: -22, r: 22, n: 3, lvl: [1, 2] },
+  { type: 'wolf', x: -108, z: -36, r: 22, n: 3, lvl: [1, 2] },
   { type: 'wolf', x: 70, z: -105, r: 30, n: 4, lvl: [2, 4] },
   { type: 'wolf', x: -70, z: 175, r: 38, n: 5, lvl: [3, 5] },
   { type: 'ghoul', x: 205, z: 35, r: 55, n: 9, lvl: [4, 7] },
@@ -138,20 +194,40 @@ export const REGIONS = [
   { type: 'skeleton', x: -125, z: 110, r: 20, n: 3, lvl: [4, 6] },
   { type: 'skeleton', x: R.x, z: R.z, r: 36, rmin: 12, n: 11, lvl: [6, 9] },
   { type: 'wisp', x: R.x, z: R.z, r: 30, rmin: 12, n: 4, lvl: [7, 9] },
-  { type: 'boss', x: R.x, z: R.z + 2, r: 0.5, n: 1, lvl: 12, respawn: 240 },
+  // wildlife
+  { type: 'deer', x: 150, z: 70, r: 35, n: 4, lvl: 2 },
+  { type: 'deer', x: 60, z: -95, r: 30, n: 3, lvl: 2 },
+  { type: 'deer', x: -60, z: 115, r: 30, n: 3, lvl: 2 },
+  { type: 'hare', x: 70, z: 40, r: 25, n: 4, lvl: 1 },
+  { type: 'hare', x: -55, z: -75, r: 25, n: 3, lvl: 1 },
+  { type: 'hare', x: 120, z: 150, r: 30, n: 3, lvl: 1 },
+  // the restless dead walk the roads after dark
+  { type: 'skeleton', x: 60, z: 72, r: 24, n: 3, lvl: [3, 5], night: true },
+  { type: 'skeleton', x: -72, z: -72, r: 22, n: 3, lvl: [3, 5], night: true },
+  { type: 'ghoul', x: 100, z: -215, r: 22, n: 3, lvl: [4, 6], night: true },
+  // the barrow depths
+  { type: 'skeleton', x: BARROW.x, z: BARROW.z + 29, box: [8, 10], r: 12, n: 6, lvl: [8, 10], respawn: 300 },
+  { type: 'ghoul', x: BARROW.x - 15, z: BARROW.z + 28, box: [2.5, 2.5], r: 4, n: 1, lvl: 9, respawn: 300 },
+  { type: 'ghoul', x: BARROW.x, z: BARROW.z + 76, box: [10, 9], r: 12, n: 4, lvl: [9, 11], respawn: 300 },
+  { type: 'skeleton', x: BARROW.x, z: BARROW.z + 76, box: [10, 9], r: 12, n: 4, lvl: [9, 11], respawn: 300 },
+  { type: 'skeleton', x: BARROW.x + 17, z: BARROW.z + 80, box: [2.5, 2.5], r: 4, n: 2, lvl: 10, respawn: 300 },
+  { type: 'wisp', x: BARROW.x, z: BARROW.z + 110, box: [9, 4], r: 10, n: 3, lvl: [10, 11], respawn: 300 },
+  { type: 'boss', x: BARROW.x, z: BARROW.z + 124, r: 0.5, n: 1, lvl: 12, respawn: 240 },
+  // the quarry cave
+  { type: 'ghoul', x: CAVE.x + 32, z: CAVE.z + 22, box: [6, 8], r: 10, n: 4, lvl: [6, 8], respawn: 300 },
 ];
 const ELITE_AFF = ['Frenzied', 'Stonehide', 'Vampiric', 'Molten'];
 const ELITE_NAMES = ['Grimjaw', 'Vex', 'Moldark', 'Skarra', 'Thessaly', 'Urgoth', 'Brannoch', 'Ilsk', 'Corvane', 'Hask'];
 
 export function initEnemies(sc) {
   scene = sc;
-  for (const rg of REGIONS) { rg.alive = 0; rg.queue = []; for (let i = 0; i < rg.n; i++) spawn(rg); }
+  for (const rg of REGIONS) { rg.alive = 0; rg.queue = []; if (!rg.night) for (let i = 0; i < rg.n; i++) spawn(rg); }
   buildNPCs();
 }
 function spawnPoint(rg) {
   for (let k = 0; k < 30; k++) {
     const a = rr(0, 6.283), d = rr(rg.rmin || 0, rg.r);
-    const x = rg.x + Math.cos(a) * d, z = rg.z + Math.sin(a) * d;
+    const x = rg.box ? rg.x + rr(-rg.box[0], rg.box[0]) : rg.x + Math.cos(a) * d, z = rg.box ? rg.z + rr(-rg.box[1], rg.box[1]) : rg.z + Math.sin(a) * d;
     if (terrainHeight(x, z) < 0.6) continue;
     const p = { x, z };
     if (collide(p, 0.8, terrainHeight(x, z))) continue;
@@ -159,10 +235,10 @@ function spawnPoint(rg) {
   }
   return [rg.x, rg.z];
 }
-export function spawn(rg, at = null) {
+export function spawn(rg, at = null, o = {}) {
   const def = EDEF[rg.type];
   const [x, z] = at || spawnPoint(rg);
-  const lvl = Array.isArray(rg.lvl) ? ri(rg.lvl[0], rg.lvl[1]) : rg.lvl;
+  const lvl = o.lvl || (Array.isArray(rg.lvl) ? ri(rg.lvl[0], rg.lvl[1]) : rg.lvl);
   const { g, p } = def.build();
   const e = {
     type: rg.type, def, lvl, g, p, region: rg, pos: new THREE.Vector3(x, groundAt(x, z), z), yaw: rr(0, 6.28), yawT: 0,
@@ -170,7 +246,8 @@ export function spawn(rg, at = null) {
     home: { x: rg.x, z: rg.z, r: rg.r }, elite: null, sizeMul: 1,
   };
   let hpMul = 1, dmgMul = 1;
-  if (!def.boss && !at) {
+  if (o.elite) e.elite = o.elite;
+  else if (!def.boss && !def.passive && !at) {
     const roll = Math.random();
     if (roll < 0.035) e.elite = { tier: 2, aff: pickN(ELITE_AFF, 2) };
     else if (roll < 0.11) e.elite = { tier: 1, aff: pickN(ELITE_AFF, 1) };
@@ -180,7 +257,9 @@ export function spawn(rg, at = null) {
     e.sizeMul = e.elite.tier === 2 ? 1.3 : 1.18;
     if (e.elite.aff.includes('Stonehide')) hpMul *= 1.4;
     e.name = e.elite.tier === 2 ? `${pick(ELITE_NAMES)} the ${e.elite.aff[0]}` : `${e.elite.aff[0]} ${def.name}`;
-  } else e.name = def.name;
+  } else e.name = rg.night ? 'Restless ' + def.name : def.name;
+  if (o.name) e.name = o.name;
+  if (o.sizeMul) e.sizeMul *= o.sizeMul;
   e.maxHp = e.hp = Math.round(def.hp * (1 + 0.22 * (lvl - 1)) * hpMul);
   e.dmg = [def.dmg[0] * (1 + 0.18 * (lvl - 1)) * dmgMul, def.dmg[1] * (1 + 0.18 * (lvl - 1)) * dmgMul];
   e.speed = def.speed * (e.elite && e.elite.aff.includes('Frenzied') ? 1.35 : 1);
@@ -201,8 +280,33 @@ export function spawn(rg, at = null) {
 }
 function pickN(a, n) { const c = a.slice(), o = []; while (o.length < n && c.length) o.push(c.splice(Math.floor(Math.random() * c.length), 1)[0]); return o; }
 
+// Event and bounty spawns: a throwaway region that never refills
+export function spawnAt(type, x, z, o = {}) {
+  const rg = o.region || { type, x, z, r: o.r || 14, n: 0, alive: 0, queue: [], event: true, lvl: o.lvl || 3 };
+  const e = spawn(rg, [x, z], o);
+  if (o.home) e.home = o.home;
+  return e;
+}
+export function despawn(e) {
+  if (e.dead) return;
+  e.dead = true; e.deadT = 4.9; e.hp = 0; e.g.visible = false;
+  e.region.alive--;
+  if (e.aura) e.aura.t = e.aura.life;
+  fx.burst(e.pos.x, e.pos.y + 1, e.pos.z, 24, [0.45, 0.45, 0.55], { speed: 2, size: 0.5, normal: true, life: 1 });
+}
+export function spawnAlpha() {
+  if (G.enemies.some(e => e.alpha && !e.dead)) return null;
+  const x = -70, z = 175, rg = { type: 'wolf', x, z, r: 30, n: 0, alive: 0, queue: [], event: true, lvl: 6 };
+  const a = spawn(rg, [x, z], { elite: { tier: 2, aff: ['Frenzied', 'Vampiric'] }, name: 'Greymaw, the Duskfang Alpha', sizeMul: 1.2, lvl: 8 });
+  a.alpha = true;
+  for (let k = 0; k < 3; k++) spawn(rg, [x + Math.cos(k * 2.1) * 5, z + Math.sin(k * 2.1) * 5], { lvl: 6 });
+  return a;
+}
+const nightMul = () => G.indoor ? 1 : 1 + 0.3 * (G.night || 0);
+
 function aggro(e, spread = true) {
   if (e.dead) return;
+  if (e.def.passive) { e.state = 'flee'; e.fleeT = rr(4, 7); return; }
   const was = e.state;
   if (was === 'chase' || was === 'windup' || was === 'recover' || was === 'cast' || was === 'slam') return;
   e.state = 'chase';
@@ -214,6 +318,7 @@ function aggro(e, spread = true) {
 export function damageEnemy(e, amt, o = {}) {
   if (e.dead) return 0;
   if (e.elite && e.elite.aff.includes('Stonehide')) amt *= 0.75;
+  if (!e.def.passive && !G.indoor) amt /= 1 + 0.25 * (G.night || 0); // night-hardened
   amt = Math.max(1, Math.round(amt));
   e.hp -= amt; e.flash = 0.14;
   const y = e.pos.y + e.def.h * e.sizeMul * 0.75;
@@ -234,11 +339,21 @@ function kill(e) {
   e.dead = true; e.deadT = 0; e.hp = 0;
   for (const m of e.mats) m.emissive.setRGB(0, 0, 0);
   e.region.alive--;
-  e.region.queue.push(e.def.boss ? (e.region.respawn || 240) : rr(35, 60));
+  if (!e.region.event) e.region.queue.push(e.region.respawn ? rr(e.region.respawn * 0.8, e.region.respawn) : rr(35, 60));
   if (e.aura) { e.aura.t = e.aura.life; }
   const x = e.pos.x, z = e.pos.z;
+  if (e.def.passive) {
+    const got = e.type === 'deer' ? { hide: Math.random() < 0.5 ? 2 : 1, venison: 1 } : { hare: 1, hide: Math.random() < 0.3 ? 1 : 0 };
+    const txt = [];
+    for (const [k, n] of Object.entries(got)) if (n) { P.mats[k] += n; txt.push(`+${n} ${k === 'hare' ? 'raw hare' : k}`); }
+    fx.floatText(txt.join(', '), x, e.pos.y + 1.2, z, 'mat'); sfx('pickup');
+    emit('inv'); emit('kill', e);
+    return;
+  }
+  if (e.type === 'wolf' && Math.random() < 0.3) { P.mats.hide++; fx.floatText('+1 hide', x, e.pos.y + 1.2, z, 'mat'); emit('inv'); }
+  if (e.elite && e.elite.tier === 2 && Math.random() < 0.1) gainMap();
   for (const it of rollDrops(e)) dropItem(it, x, z);
-  const gold = Math.random() < 0.6 || e.elite || e.def.boss ? Math.round(e.lvl * ri(2, 5) * (e.elite ? 3 : 1) * (e.def.boss ? 12 : 1)) : 0;
+  const gold = Math.random() < 0.6 || e.elite || e.def.boss ? Math.round(e.lvl * ri(2, 5) * (e.elite ? 3 : 1) * (e.def.boss ? 12 : 1) * (G.indoor ? 1.3 : 1 + 0.5 * (G.night || 0))) : 0;
   if (gold) dropGold(gold, x, z);
   if (Math.random() < 0.16 || e.elite) dropGlobe(x, z);
   if (Math.random() < 0.06) dropPotion(Math.random() < 0.6 ? 'hp' : 'mp', x, z);
@@ -248,7 +363,7 @@ function kill(e) {
     after(1.2, () => {
       fx.burst(x, e.pos.y + 0.5, z, 80, [4, 1.4, 0.2], { speed: 9, size: 0.3, life: 0.7 }); fx.flash(0xff6a10, 40, 14, x, e.pos.y + 1, z, 0.5); sfx('boom'); G.shake = Math.max(G.shake, 0.4);
       const pl = G.player;
-      if (pl && !pl.dead && Math.hypot(pl.pos.x - x, pl.pos.z - z) < 4.5) pl.takeDamage(e.dmg[1] * 1.4, e, true);
+      if (pl && !pl.dead && Math.hypot(pl.pos.x - x, pl.pos.z - z) < 4.5) pl.takeDamage(e.dmg[1] * 1.4 * nightMul(), e, true);
     });
   }
   if (e.def.boss) {
@@ -265,6 +380,14 @@ function faceTo(e, x, z, dt, k = 8) { const t = Math.atan2(x - e.pos.x, z - e.po
 export function updateEnemies(dt) {
   const pl = G.player;
   for (const rg of REGIONS) {
+    if (rg.night) {
+      const dark = G.night > 0.62 && !G.indoor;
+      if (dark && rg.alive + rg.queue.length < rg.n) rg.queue.push(rr(1, 14));
+      if (!dark) {
+        rg.queue.length = 0;
+        if (G.night < 0.35) for (const e of G.enemies) if (e.region === rg && !e.dead && (e.state === 'idle' || e.state === 'wander' || e.state === 'return')) despawn(e);
+      }
+    }
     for (let i = rg.queue.length - 1; i >= 0; i--) {
       rg.queue[i] -= dt;
       if (rg.queue[i] <= 0 && Math.hypot(pl.pos.x - rg.x, pl.pos.z - rg.z) > rg.r + 35) { rg.queue.splice(i, 1); spawn(rg); }
@@ -308,6 +431,7 @@ function updateEnemy(e, dt, pl) {
   const reach = (e.def.range || 2) * e.sizeMul;
   let mx = 0, mz = 0, spd = 0;
   if ((e.state === 'idle' || e.state === 'wander') && alive && d < e.def.aggro && Math.abs(pl.pos.y - e.pos.y) < 9) aggro(e);
+  if (e.raid && (e.state === 'idle' || e.state === 'wander') && alive && d < 75) aggro(e, false);
   switch (e.state) {
     case 'idle':
       e.idleT -= dt;
@@ -317,6 +441,15 @@ function updateEnemy(e, dt, pl) {
       const wx = e.tx - e.pos.x, wz = e.tz - e.pos.z, wd = Math.hypot(wx, wz);
       if (wd < 1 || e.def.boss) { e.state = 'idle'; e.idleT = rr(2, 7); break; }
       mx = wx / wd; mz = wz / wd; spd = e.speed * 0.3;
+      break;
+    }
+    case 'flee': {
+      e.fleeT -= dt;
+      if (e.fleeT <= 0 && d > 18) { e.state = 'idle'; e.idleT = rr(1, 4); break; }
+      const vr = Math.sin(e.t * 1.3 + e.yawT) * 0.6, fx_ = -dx / (d || 1), fz_ = -dz / (d || 1);
+      mx = fx_ * Math.cos(vr) - fz_ * Math.sin(vr); mz = fx_ * Math.sin(vr) + fz_ * Math.cos(vr);
+      if (Math.hypot(e.pos.x, e.pos.z) > 330) { mx = -e.pos.x / 330; mz = -e.pos.z / 330; }
+      spd = e.speed;
       break;
     }
     case 'return': {
@@ -354,7 +487,7 @@ function updateEnemy(e, dt, pl) {
       if (e.wind >= e.def.windup * (e.cd / e.def.cd)) {
         const fwd = Math.atan2(dx, dz);
         if (alive && d < reach + 0.9 && Math.abs(wrapAngle(fwd - e.yaw)) < 1.1 && Math.abs(pl.pos.y - e.pos.y) < 2.5) {
-          const dealt = pl.takeDamage(rr(e.dmg[0], e.dmg[1]), e);
+          const dealt = pl.takeDamage(rr(e.dmg[0], e.dmg[1]) * nightMul(), e);
           if (dealt > 0 && e.elite && e.elite.aff.includes('Vampiric')) { e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.05); fx.heal(e.pos.x, e.pos.y + 1, e.pos.z); }
         }
         sfx(e.def.boss ? 'heavy' : 'swing');
@@ -377,7 +510,7 @@ function updateEnemy(e, dt, pl) {
           const dir = tgt.sub(from).normalize();
           if (n > 1) dir.applyAxisAngle(_d.set(0, 1, 0), (k - 2) * 0.16);
           fx.shoot({ pos: from, dir, speed: e.def.boss ? 15 : 17, owner: 'enemy', col: [5, 1.6, 0.3], size: e.def.boss ? 0.3 : 0.2, trail: [3, 1, 0.2], light: k === 2 || n === 1 ? 0xff6a20 : null, lightI: 10, radius: 0.35,
-            onHit: (hit, p) => { fx.burst(p.x, p.y, p.z, 18, [4, 1.4, 0.2], { speed: 4, size: 0.18 }); if (hit === G.player) hit.takeDamage(rr(e.dmg[0], e.dmg[1]) * (e.def.boss ? 0.6 : 1), e, true); } });
+            onHit: (hit, p) => { fx.burst(p.x, p.y, p.z, 18, [4, 1.4, 0.2], { speed: 4, size: 0.18 }); if (hit === G.player) hit.takeDamage(rr(e.dmg[0], e.dmg[1]) * (e.def.boss ? 0.6 : 1) * nightMul(), e, true); } });
         }
         sfx('fire');
         e.state = e.def.boss ? 'recover' : 'chase'; e.wind = 0; e.atkT = e.cd * rr(0.8, 1.3);
@@ -393,7 +526,7 @@ function updateEnemy(e, dt, pl) {
         fx.burst(x, groundAt(x, z) + 0.5, z, 60, [4, 1.3, 0.2], { speed: 8, size: 0.25, flat: true });
         fx.flash(0xff6020, 50, 20, x, groundAt(x, z) + 2, z, 0.5);
         sfx('slam'); G.shake = Math.max(G.shake, 0.9);
-        if (alive && Math.hypot(pl.pos.x - x, pl.pos.z - z) < 7.5 && pl.pos.y - groundAt(pl.pos.x, pl.pos.z) < 1.2) pl.takeDamage(rr(e.dmg[0], e.dmg[1]) * 1.7, e, true);
+        if (alive && Math.hypot(pl.pos.x - x, pl.pos.z - z) < 7.5 && pl.pos.y - groundAt(pl.pos.x, pl.pos.z) < 1.2) pl.takeDamage(rr(e.dmg[0], e.dmg[1]) * 1.7 * nightMul(), e, true);
         e.state = 'recover'; e.wind = -0.4;
       }
       break;
@@ -432,10 +565,11 @@ function animate(e, spd, dt) {
   e.walk += dt * spd * (e.def.quad ? 1.9 : 2.6);
   const mv = Math.min(1, spd / 2);
   const sw = Math.sin(e.walk);
-  if (e.type === 'wolf') {
-    p.legs.forEach((l, i) => { l.rotation.x = Math.sin(e.walk + (i === 0 || i === 3 ? 0 : Math.PI)) * 0.8 * mv; });
+  if (e.def.quad) {
+    p.legs.forEach((l, i) => { l.rotation.x = Math.sin(e.walk + (i === 0 || i === 3 ? 0 : Math.PI)) * (e.type === 'hare' ? 1.1 : 0.8) * mv; });
     p.tail.rotation.x = 0.3 + Math.sin(e.t * 3) * 0.15; p.tail.rotation.y = Math.sin(e.t * 2.2) * 0.3;
-    p.body.position.y = 0.78 + Math.abs(sw) * 0.06 * mv;
+    p.body.position.y = (p.bodyY || 0.78) + Math.abs(sw) * (e.type === 'hare' ? 0.12 : 0.06) * mv;
+    if (!p.jaw) { p.head.rotation.x = e.state === 'idle' ? Math.max(0, Math.sin(e.t * 0.5)) * 0.9 : 0; return; } // grazing
     let lunge = 0;
     if (e.state === 'windup') lunge = -Math.min(1, e.wind / e.def.windup) * 0.3;
     if (e.state === 'recover') lunge = Math.max(0, 0.35 - e.wind) * 1.4;
@@ -467,21 +601,23 @@ function animate(e, spd, dt) {
 }
 
 // ---------- villagers ----------
-export function buildNPCs() {
-  const make = (id, name, title, x, z, o) => {
+export function makeNPC(id, name, title, x, z, o, opt = {}) {
     const { g, p } = humanoid(o);
     const y = groundAt(x, z);
     g.position.set(x, y, z);
-    g.rotation.y = Math.atan2(-x, -z);
-    scene.add(g);
-    addCollider({ x, z, r: 0.5, top: y + 3 });
+    g.rotation.y = opt.yaw ?? Math.atan2(-x, -z);
+    if (opt.scale) g.scale.setScalar(opt.scale);
+    (scene || G.scene).add(g);
+    if (!opt.walker) addCollider({ x, z, r: 0.5, top: y + 3 });
     const el = document.createElement('div'); el.className = 'npclabel'; el.innerHTML = `<b></b><span></span>`;
     el.querySelector('b').textContent = name; el.querySelector('span').textContent = title;
     document.getElementById('labels').appendChild(el);
-    const n = { id, name, title, x, z, y, g, p, el, t: rr(0, 5), yaw: g.rotation.y };
+    const n = Object.assign({ id, name, title, x, z, y, g, p, el, t: rr(0, 5), yaw: g.rotation.y, face: g.rotation.y }, opt);
     G.npcs.push(n);
     return n;
-  };
+}
+export function buildNPCs() {
+  const make = makeNPC;
   const elder = make('elder', 'Elder Maren', 'Quest giver', 4, 6.5, { skin: 0xd9b89a, cloth: 0x4a4258, robe: true, beard: true, hood: true });
   const staff = mesh(new THREE.CylinderGeometry(0.03, 0.04, 1.9, 6), M(0x5b4128), elder.p.handR, 0, 0.3, 0.05);
   mesh(new THREE.SphereGeometry(0.07, 8, 6), glow(0x9fd0ff), staff, 0, 0.98, 0);
@@ -493,14 +629,19 @@ export function updateNPCs(dt, cam) {
   const pl = G.player, W = innerWidth, H = innerHeight;
   for (const n of G.npcs) {
     n.t += dt;
+    if (n.hidden) { n.g.visible = false; n.el.style.display = 'none'; continue; }
+    n.g.visible = true;
     const d = Math.hypot(pl.pos.x - n.x, pl.pos.z - n.z);
-    const target = d < 7 ? Math.atan2(pl.pos.x - n.x, pl.pos.z - n.z) : Math.atan2(-n.x, -n.z);
-    n.yaw += wrapAngle(target - n.yaw) * Math.min(1, dt * 3);
-    n.g.rotation.y = n.yaw;
-    n.p.spine.rotation.x = Math.sin(n.t * 1.4) * 0.02;
-    n.p.armR.rotation.x = n.id === 'smith' ? (Math.sin(n.t * 3) > 0.6 ? -1.6 : -0.6) : -0.25 + Math.sin(n.t * 0.9) * 0.05;
-    _np.set(n.x, n.y + 2.35, n.z).project(cam);
-    if (d > 22 || _np.z > 1 || G.paused) { n.el.style.display = 'none'; continue; }
+    if (!n.walker) {
+      const target = d < 7 ? Math.atan2(pl.pos.x - n.x, pl.pos.z - n.z) : n.face;
+      n.yaw += wrapAngle(target - n.yaw) * Math.min(1, dt * 3);
+      n.g.rotation.y = n.yaw;
+      n.p.spine.rotation.x = Math.sin(n.t * 1.4) * 0.02;
+      n.p.armR.rotation.x = n.id === 'smith' ? (Math.sin(n.t * 3) > 0.6 ? -1.6 : -0.6) : n.anim === 'stir' ? -0.9 + Math.sin(n.t * 2.2) * 0.25 : n.anim === 'rod' ? -1.1 : -0.25 + Math.sin(n.t * 0.9) * 0.05;
+      if (n.anim === 'stir') n.p.armL.rotation.x = -0.9 + Math.cos(n.t * 2.2) * 0.25;
+    }
+    _np.set(n.x, n.y + 2.35 * (n.scale || 1), n.z).project(cam);
+    if (d > (n.walker ? 14 : 22) || _np.z > 1 || G.paused) { n.el.style.display = 'none'; continue; }
     n.el.style.display = 'block';
     n.el.style.transform = `translate(${(_np.x * 0.5 + 0.5) * W}px,${(-_np.y * 0.5 + 0.5) * H}px) translate(-50%,-100%)`;
     if (n.id === 'elder') {

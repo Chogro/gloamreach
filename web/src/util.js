@@ -1,7 +1,7 @@
 // Shared state, events and small helpers
 export const G = {
   t: 0, dt: 0, started: false, paused: true, ui: null, shake: 0, tod: 0.33,
-  enemies: [], npcs: [],
+  enemies: [], npcs: [], spots: [], event: null, indoor: false, night: 0, dim: 0, wet: 0, fogBoost: 0,
   settings: { quality: 'high', sens: 1, fov: 75, vol: 0.8, music: 0.45, invertY: false },
 };
 
