@@ -18,6 +18,7 @@ import { initAudio, updateAudio, sfx } from './audio.js';
 import { buildVillage2, initVillagers, updateVillage } from './village.js';
 import { buildValley, updateValley, updateValleyAlways, resetEvents } from './valley.js';
 import { buildDungeon, tagOutdoor, updateDungeon } from './dungeon.js';
+import { buildQuests, updateQuests } from './quests.js';
 import { updateContent } from './content.js';
 
 const $ = id => document.getElementById(id);
@@ -60,6 +61,7 @@ async function boot() {
   buildValley(scene, camera);
   tagOutdoor(scene);
   buildDungeon(scene);
+  buildQuests(scene);
   progress('Waking the creatures of the wild…', 0.6);
   await frame();
   initFx(scene);
@@ -254,6 +256,7 @@ function loop() {
     updateVillage(dt);
     updateValley(dt);
     updateDungeon(dt);
+    updateQuests(dt);
     P.played = (P.played || 0) + dt;
   } else if (!G.started) titleCamera(dt);
   if (G.started) updateLoot(live ? dt : 0, camera);

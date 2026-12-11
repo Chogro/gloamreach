@@ -1,6 +1,6 @@
 // The first-person hero: movement, view model, melee, spells, potions, gathering and interaction
 import * as THREE from 'three';
-import { G, rr, ri, clamp, lerp, emit, wrapAngle, smoothstep, after } from './util.js';
+import { G, rr, ri, clamp, lerp, emit, on, wrapAngle, smoothstep, after } from './util.js';
 import { groundAt, collide, WATER, LOC, W, trees, ores, chests, nearColliders, setTree, setOre, TREE_T, ORE_T } from './world.js';
 import { P, S, lvl, addXp } from './game.js';
 import { damageEnemy } from './enemies.js';
@@ -199,12 +199,14 @@ function meleeHit(power) {
 function payCost(sp) {
   if (pl.cds[sp.id] > 0) return false;
   if (sp.req && lvl('sorcery') < sp.req) { sfx('deny'); emit('msg', `${sp.name} needs Sorcery level ${sp.req}.`, 'warn'); return false; }
-  if (sp.res === 'mana' ? pl.mana < sp.cost : pl.stam < sp.cost) { sfx('deny'); emit('msg', sp.res === 'mana' ? 'Not enough mana.' : 'Not enough stamina.', 'warn'); return false; }
+  if (sp.res === 'mana' ? pl.mana < costOf(sp) : pl.stam < sp.cost) { sfx('deny'); emit('msg', sp.res === 'mana' ? 'Not enough mana.' : 'Not enough stamina.', 'warn'); return false; }
   return true;
 }
+export const costOf = sp => sp.res === 'mana' ? Math.round(sp.cost * (1 - (S.mcost || 0))) : sp.cost;
+export const cdOf = sp => sp.cd * (1 - (S.cdr || 0));
 function spend(sp) {
-  if (sp.res === 'mana') pl.mana -= sp.cost; else { pl.stam -= sp.cost; pl.stamDelay = 1; }
-  pl.cds[sp.id] = sp.cd; pl.cast = 0.28; pl.combatT = 6;
+  if (sp.res === 'mana') pl.mana -= costOf(sp); else { pl.stam -= sp.cost; pl.stamDelay = 1; }
+  pl.cds[sp.id] = cdOf(sp); pl.cast = 0.28; pl.combatT = 6;
   if (pl.action) cancelAction();
 }
 function handPos(v) {
@@ -229,8 +231,8 @@ function castSpell(i) {
         fx.burst(p.x, p.y, p.z, ember ? 50 : 26, [4, 1.5, 0.3], { speed: ember ? 7 : 4.5, size: 0.22, life: 0.5 });
         fx.flash(0xff7020, ember ? 30 : 16, 10, p.x, p.y, p.z, 0.25);
         sfx(ember ? 'boom' : 'hit');
-        if (hit && hit !== pl) { const { amt, crit } = critRoll(spellDmg(9, 15)); gainCombat(damageEnemy(hit, amt, { crit, spell: true }), 'spell'); }
-        if (ember) for (const o of G.enemies) if (o !== hit && !o.dead && Math.hypot(o.pos.x - p.x, o.pos.z - p.z) < 3.2) gainCombat(damageEnemy(o, spellDmg(9, 15) * 0.6, { spell: true }), 'spell');
+        if (hit && hit !== pl) { const { amt, crit } = critRoll(spellDmg(9, 15) * (1 + (S.fire || 0))); gainCombat(damageEnemy(hit, amt, { crit, spell: true }), 'spell'); }
+        if (ember) for (const o of G.enemies) if (o !== hit && !o.dead && Math.hypot(o.pos.x - p.x, o.pos.z - p.z) < 3.2) gainCombat(damageEnemy(o, spellDmg(9, 15) * 0.6 * (1 + (S.fire || 0)), { spell: true }), 'spell');
       } });
     sfx('fire');
   } else if (sp.id === 'nova') {
@@ -241,7 +243,7 @@ function castSpell(i) {
     for (let k = 0; k < 90; k++) { const a = k / 90 * 6.283; fx.add(pl.pos.x, y + 0.5 + rr(0, 0.8), pl.pos.z, Math.cos(a) * rr(9, 14), rr(-0.5, 1), Math.sin(a) * rr(9, 14), 0.55, 0.25, 0.05, 1.2, 2.4, 4, 1, 0, 2.5); }
     fx.flash(0x7fc8ff, 30, 16, pl.pos.x, y + 1.5, pl.pos.z, 0.4);
     sfx('frost');
-    for (const e of G.enemies) if (!e.dead && e.pos.distanceTo(pl.pos) < 8.5 + e.def.r) { const { amt, crit } = critRoll(spellDmg(8, 14)); gainCombat(damageEnemy(e, amt, { crit, spell: true, slow: 3.5 }), 'spell'); }
+    for (const e of G.enemies) if (!e.dead && e.pos.distanceTo(pl.pos) < 8.5 + e.def.r) { const { amt, crit } = critRoll(spellDmg(8, 14) * (1 + (S.frost || 0))); gainCombat(damageEnemy(e, amt, { crit, spell: true, slow: 3.5 }), 'spell'); }
   } else if (sp.id === 'slam') {
     spend(sp);
     pl.swing = { t: 0, dur: 0.6, power: true, slam: true, hit: false, dir: 1 };
@@ -249,7 +251,7 @@ function castSpell(i) {
   } else if (sp.id === 'mend') {
     if (pl.life >= S.maxLife) { sfx('deny'); emit('msg', 'You are already at full health.', 'warn'); return; }
     spend(sp);
-    pl.hot.push({ t: 3, per: S.maxLife * 0.4 / 3, fx: true });
+    pl.hot.push({ t: 3, per: S.maxLife * 0.4 * (1 + (S.heal || 0)) / 3, fx: true });
     fx.ring(pl.pos.x, pl.pos.y + 0.1, pl.pos.z, 1.5, 0.3, 0.8, [1.6, 2.4, 0.8]);
     sfx('heal');
   } else if (sp.id === 'storm') {
@@ -263,7 +265,7 @@ function castSpell(i) {
       const to = new THREE.Vector3(cur.pos.x, cur.pos.y + cur.def.h * cur.sizeMul * 0.55, cur.pos.z);
       fx.arc(prev, to);
       fx.burst(to.x, to.y, to.z, 10, [1.6, 2.2, 5], { speed: 5, size: 0.1, life: 0.3 });
-      const { amt, crit } = critRoll(spellDmg(11, 18) * (1 - k * 0.1));
+      const { amt, crit } = critRoll(spellDmg(11, 18) * (1 - k * 0.1) * (1 + (S.shock || 0)));
       gainCombat(damageEnemy(cur, amt, { crit, spell: true }), 'spell');
       prev = to;
       let best = null, bd = 9;
@@ -284,7 +286,7 @@ function doSlam() {
   fx.ring(cx, groundAt(cx, cz) + 0.05, cz, 0.5, 5, 0.5, [2.4, 1.6, 0.8]);
   sfx('slam'); G.shake = Math.max(G.shake, 0.6);
   for (const e of enemiesInCone(7, 0.35)) {
-    const { amt, crit } = critRoll(roll(S.wdmg) * S.meleeMult * 1.7);
+    const { amt, crit } = critRoll(roll(S.wdmg) * S.meleeMult * 1.7 * (1 + (S.slam || 0)));
     const kx = e.pos.x - pl.pos.x, kz = e.pos.z - pl.pos.z, kd = Math.hypot(kx, kz) || 1;
     gainCombat(damageEnemy(e, amt, { crit, knock: { x: kx / kd * 12, z: kz / kd * 12 } }), 'melee');
   }
@@ -297,7 +299,8 @@ function drinkPotion(kind) {
   if (kind === 'hp' && pl.life >= S.maxLife) { sfx('deny'); return; }
   if (kind === 'mp' && pl.mana >= S.maxMana) { sfx('deny'); return; }
   P.pots[kind]--; pl.potCd = 1.5;
-  pl.hot.push(kind === 'hp' ? { t: 2.5, per: S.maxLife * 0.55 / 2.5, fx: true } : { t: 2.5, mana: S.maxMana * 0.6 / 2.5 });
+  const pm = 1 + (S.potion || 0);
+  pl.hot.push(kind === 'hp' ? { t: 2.5, per: S.maxLife * 0.55 * pm / 2.5, fx: true } : { t: 2.5, mana: S.maxMana * 0.6 * pm / 2.5 });
   sfx('heal'); emit('inv');
 }
 pl.healPct = k => { pl.life = Math.min(S.maxLife, pl.life + S.maxLife * k); };
@@ -305,6 +308,8 @@ pl.healPct = k => { pl.life = Math.min(S.maxLife, pl.life + S.maxLife * k); };
 // ---------- taking damage ----------
 pl.takeDamage = (raw, src, spell = false) => {
   if (pl.dead || G.paused) return 0;
+  if (S.evade > 0 && src && Math.random() < S.evade) { fx.floatText('Evaded', pl.pos.x, pl.pos.y + 1.8, pl.pos.z, 'mat', 0.8); sfx('swing'); return 0; }
+  if (S.thorns > 0 && !spell && src && src.hp > 0 && !src.dead) damageEnemy(src, S.thorns, {});
   const elvl = src && src.lvl ? src.lvl : 1;
   let d = raw * (spell ? 1 - S.armor / (S.armor + 160 + 25 * elvl) * 0.5 : 1 - S.armor / (S.armor + 45 + 15 * elvl));
   d *= 1 - S.dr;
@@ -326,6 +331,11 @@ function die() {
   sfx('death');
   emit('death');
 }
+on('kill', e => {
+  if (pl.dead || (e.def && e.def.passive)) return;
+  if (S.lok) pl.life = Math.min(S.maxLife, pl.life + S.lok);
+  if (S.mok) pl.mana = Math.min(S.maxMana, pl.mana + S.mok);
+});
 export function respawn() {
   const lost = Math.floor(P.gold * 0.1);
   P.gold -= lost;
@@ -380,7 +390,7 @@ function updateMovement(dt) {
   }
   // stamina regen
   pl.stamDelay -= dt;
-  if (pl.stamDelay <= 0) pl.stam = Math.min(S.maxStam, pl.stam + 26 * dt);
+  if (pl.stamDelay <= 0) pl.stam = Math.min(S.maxStam, pl.stam + 26 * (1 + (S.sregen || 0)) * dt);
   pl.stam = Math.max(0, pl.stam);
   pl.sprinting = sprint;
   return { hs, sprint };

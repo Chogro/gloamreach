@@ -54,13 +54,83 @@ export const PT = [];
   }
   const bridge = (x, y, t1, t2) => { const a = (T[t1].a + T[t2].a) / 2 * Math.PI / 180 + (t1 === 'fortitude' ? Math.PI : 0); const n = node(Math.cos(a) * 4.6, Math.sin(a) * 4.6, 'Balance', { life: 6, mana: 6 }, 'small', 'start'); link(n, mids[t1]); link(n, mids[t2]); };
   bridge(0, 0, 'might', 'arcana'); bridge(0, 0, 'arcana', 'fortitude'); bridge(0, 0, 'fortitude', 'might');
+
+  // ----- the outer reaches (v1.2): a ring road joining all three paths, nine wheels and three crossroads -----
+  const at = (deg, r) => [Math.cos(deg * Math.PI / 180) * r, Math.sin(deg * Math.PI / 180) * r];
+  const O = {
+    might: {
+      ring: [['Strength', { mdmg: 5 }], ['Celerity', { aspd: 3 }], ['Strength', { mdmg: 5 }], ['Vigour', { stam: 8 }]],
+      mid: { sm: [['Keen Edge', { crit: 1.5 }], ['Cruelty', { critm: 8 }]], N: ["Executioner's Mark", { crit: 5, critm: 30 }], K: ["Berserker's Pact", { mdmg: 30, aspd: 10, leech: 1, dr: -10 }] },
+      plus: { sm: [['Bloodthirst', { leech: 0.4 }], ['Savagery', { mdmg: 4 }]], N: ['Crimson Feast', { leech: 1.5, lok: 6 }] },
+      minus: { sm: [['Quake', { slam: 8 }], ['Endurance', { sregen: 10 }]], N: ["Mountain's Fury", { slam: 30, sregen: 25, stam: 15 }] },
+    },
+    arcana: {
+      ring: [['Intellect', { sdmg: 5 }], ['Focus', { mana: 10 }], ['Intellect', { sdmg: 5 }], ['Clarity', { mregen: 8 }]],
+      mid: { sm: [['Static', { shock: 8 }], ['Quickening', { cdr: 1.5 }]], N: ['Tempest Tongue', { shock: 25, cdr: 6 }], K: ['Soul Furnace', { mcost: 40, lifePct: -25 }] },
+      plus: { sm: [['Rime', { frost: 8 }], ['Still Mind', { mana: 8 }]], N: ['Heart of Winter', { frost: 30, dr: 3 }] },
+      minus: { sm: [['Kindling', { fire: 8 }], ['Heat', { sdmg: 4 }]], N: ['Wildfire', { fire: 30, crit: 3 }] },
+    },
+    fortitude: {
+      ring: [['Toughness', { life: 10 }], ['Plating', { armor: 12 }], ['Toughness', { life: 10 }], ['Recovery', { regen: 0.5 }]],
+      mid: { sm: [['Bulwark', { armor: 10 }], ['Spines', { thorns: 3 }]], N: ['Living Fortress', { armor: 60, dr: 4 }], K: ['Iron Penance', { thorns: 20, armor: 80, ms: -6 }] },
+      plus: { sm: [['Footwork', { evade: 1.5 }], ['Fleetness', { ms: 2 }]], N: ['Shadow Step', { evade: 6, ms: 5 }] },
+      minus: { sm: [['Mending', { heal: 8 }], ['Herb Lore', { potion: 8 }]], N: ['Font of Renewal', { heal: 30, potion: 25, regen: 1 }] },
+    },
+  };
+  const ringNodes = {};
+  // a wheel: two spoke nodes out from a ring node, six small nodes in a loop, a notable at the hub
+  const wheel = (theme, deg, from, c, key) => {
+    const ux = Math.cos(deg * Math.PI / 180), uy = Math.sin(deg * Math.PI / 180), vx = -uy, vy = ux;
+    const sm = (i, x, y) => { const [n, st] = c.sm[i % c.sm.length]; return node(x, y, n, st, 'small', theme); };
+    const s1 = sm(0, ux * 11.85, uy * 11.85), s2 = sm(1, ux * 13.25, uy * 13.25);
+    for (const f of from) link(f, s1);
+    link(s1, s2);
+    const cx = ux * 16.2, cy = uy * 16.2, R = 1.55, loop = [];
+    for (let k = 0; k < 6; k++) { const ph = Math.PI - k * Math.PI / 3; loop.push(sm(k, cx + (Math.cos(ph) * ux + Math.sin(ph) * vx) * R, cy + (Math.cos(ph) * uy + Math.sin(ph) * vy) * R)); }
+    for (let k = 0; k < 6; k++) link(loop[k], loop[(k + 1) % 6]);
+    link(s2, loop[0]);
+    const hub = node(cx, cy, c.N[0], c.N[1], 'notable', theme); link(loop[3], hub);
+    if (key) { const [x, y] = [ux * 19.3, uy * 19.3]; const k = node(x, y, c.K[0], c.K[1], 'key', theme); link(loop[3], k); }
+  };
+  for (const [theme, t] of Object.entries(T)) {
+    const o = O[theme], ring = {};
+    for (const off of [-48, -36, -24, -12, 12, 24, 36, 48]) {
+      const [n, st] = o.ring[(Math.abs(off) / 12 - 1 + (off > 0 ? 0 : 2)) % 4];
+      const [x, y] = at(t.a + off, 10.4); ring[off] = node(x, y, n, st, 'small', theme);
+    }
+    for (const [a, b] of [[-48, -36], [-36, -24], [-24, -12], [12, 24], [24, 36], [36, 48]]) link(ring[a], ring[b]);
+    const NA = PT.find(n => n.theme === theme && n.name === t.A.n), NB = PT.find(n => n.theme === theme && n.name === t.B.n);
+    link(NA, ring[12]); link(NB, ring[-12]);
+    wheel(theme, t.a, [ring[-12], ring[12]], o.mid, true);
+    wheel(theme, t.a + 36, [ring[36]], o.plus, false);
+    wheel(theme, t.a - 36, [ring[-36]], o.minus, false);
+    ringNodes[theme] = ring;
+  }
+  // three crossroads where the paths meet on the ring road
+  const H = [
+    ['might', 'arcana', -30, ['Spellsword', { mdmg: 4, sdmg: 4 }], ['Studious', { xpPct: 4 }], ['Runeblade Adept', { mdmg: 12, sdmg: 12, mok: 4 }]],
+    ['arcana', 'fortitude', 90, ['Warding', { mana: 6, life: 6 }], ['Fortune', { gold: 8 }], ['Spirit Ward', { dr: 4, mana: 25, life: 25 }]],
+    ['fortitude', 'might', 210, ['Juggernaut', { armor: 8, mdmg: 3 }], ['Prospector', { gold: 8 }], ['Unstoppable', { armor: 40, mdmg: 12, stam: 20 }]],
+  ];
+  for (const [t1, t2, deg, a, b, N] of H) {
+    const p = (r, d) => at(deg, r);
+    const h0 = node(...p(10.4), a[0], a[1], 'small', 'start'), h1 = node(...p(11.9), a[0], a[1], 'small', 'start');
+    const h2 = node(...p(13.4), b[0], b[1], 'small', 'start'), hn = node(...p(14.9), N[0], N[1], 'notable', 'start');
+    link(ringNodes[t1][48], h0); link(h0, ringNodes[t2][-48]); link(h0, h1); link(h1, h2); link(h2, hn);
+  }
 }
 export const STAT_TEXT = {
   mdmg: v => `${v}% increased Melee Damage`, sdmg: v => `${v}% increased Spell Damage`, aspd: v => `${v}% increased Attack Speed`,
   crit: v => `+${v}% Critical Strike Chance`, critm: v => `+${v}% Critical Strike Damage`, leech: v => `${v}% of Damage Leeched as Life`,
   manaPct: v => `${v}% maximum Mana`, lifePct: v => `${v > 0 ? '+' : ''}${v}% maximum Life`, mana: v => `+${v} maximum Mana`, life: v => `+${v} maximum Life`,
   mregen: v => `${v}% increased Mana Regeneration`, armor: v => `+${v} Armour`, stam: v => `+${v} maximum Stamina`, regen: v => `Regenerate ${v} Life per second`,
-  dr: v => `${v}% reduced Damage Taken`, ms: v => `${v}% Movement Speed`,
+  dr: v => v < 0 ? `${-v}% increased Damage Taken` : `${v}% reduced Damage Taken`, ms: v => `${v}% Movement Speed`,
+  cdr: v => `${v}% faster spell cooldowns`, mcost: v => `Spells cost ${v}% less mana`, evade: v => `${v}% chance to evade attacks`,
+  thorns: v => `Reflect ${v} damage to melee attackers`, lok: v => `Gain ${v} Life on kill`, mok: v => `Gain ${v} Mana on kill`,
+  potion: v => `${v}% stronger draughts`, sregen: v => `${v}% faster Stamina recovery`,
+  fire: v => `${v}% increased Firebolt damage`, frost: v => `${v}% increased Frost Nova damage`, shock: v => `${v}% increased Stormlash damage`,
+  slam: v => `${v}% increased Earthsplitter damage`, heal: v => `${v}% more healing from Mend`,
+  xpPct: v => `${v}% more experience`, gold: v => `${v}% more gold found`,
 };
 export function passivePoints() { return Math.max(0, combatLevel() - 3) + P.qp - (P.passives.length - 1); }
 export function canAllocate(id) {
@@ -82,7 +152,7 @@ function freshProfile() {
     v: 1, t: Date.now(), xp, inv: [], eq: { weapon: sword, offhand: focus, chest: jerk }, gold: 25,
     mats: Object.fromEntries(Object.keys(MAT).map(k => [k, 0])), pots: { hp: 3, mp: 2 }, passives: [0], qp: 0,
     quests: {}, found: { village: true }, kills: {}, pos: null, tod: 0.33, life: null, mana: null, played: 0,
-    food: {}, elix: {}, stash: [], buffs: [], blessing: null, shrines: {}, lore: {}, maps: {}, bounty: null,
+    sq: {}, food: {}, elix: {}, stash: [], buffs: [], blessing: null, shrines: {}, lore: {}, maps: {}, bounty: null,
     diary: { done: {}, claimed: {} }, cnt: {}, flags: {},
   };
 }
@@ -131,6 +201,10 @@ export function computeStats(eqOverride) {
   s.gold = acc.gold / 100;
   s.uniq = acc.uniq;
   s.xpPct = acc.xpPct || 0; s.mf = acc.mf || 0; s.sets = sc;
+  const pc = k => (acc[k] || 0) / 100;
+  s.cdr = Math.min(0.4, pc('cdr')); s.mcost = Math.min(0.6, pc('mcost')); s.evade = Math.min(0.3, pc('evade'));
+  s.thorns = acc.thorns || 0; s.lok = acc.lok || 0; s.mok = acc.mok || 0;
+  s.potion = pc('potion'); s.sregen = pc('sregen'); s.fire = pc('fire'); s.frost = pc('frost'); s.shock = pc('shock'); s.slam = pc('slam'); s.heal = pc('heal');
   s.kind = w ? w.kind : 'fist';
   s.dps = (s.wdmg[0] + s.wdmg[1]) / 2 * s.meleeMult * s.aps * (1 + s.crit / 100 * (s.critMult - 1));
   return s;

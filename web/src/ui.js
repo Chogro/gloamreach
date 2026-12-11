@@ -2,10 +2,11 @@
 import { G, on, emit, esc, fmt, clamp, rr, ri, wrapAngle } from './util.js';
 import { P, S, SKILLS, lvl, xpFor, combatLevel, PT, STAT_TEXT, passivePoints, canAllocate, allocate, resetPassives, equip, unequip, sellItem, MAT, QUESTS, nextQuest, acceptQuest, turnIn, save, addXp, addItem, compareItem, INV_MAX, recalc } from './game.js';
 import { itemIcon, tooltip, RARITY, SLOT_NAME, makeItem, makeLegendary, AFFIX } from './items.js';
-import { FOOD, foodCount, ELIXIR, drinkElixir, eatFood, MAPS, SHRINES, bountyProgress, bountyReady, BY_ID } from './content.js';
+import { FOOD, foodCount, ELIXIR, drinkElixir, eatFood, MAPS, SHRINES, bountyProgress, bountyReady, BY_ID, bump } from './content.js';
+import { questOpts, sideTarget, activeSQ, objective, sqReady, sideJournalHTML } from './quests.js';
 import { openTalkExtra, diaryHTML, journalExtraHTML, wireJournalExtra, openReforge, openCook } from './panels.js';
 import { LOC, W, GW, SIZE } from './world.js';
-import { SPELLS, player as pl, refreshWeapon, respawn } from './player.js';
+import { SPELLS, player as pl, refreshWeapon, respawn, costOf, cdOf } from './player.js';
 import { dropItem } from './loot.js';
 import { sfx, setVolumes } from './audio.js';
 import * as fx from './fx.js';
@@ -106,7 +107,9 @@ function showZone(L) {
 export function updateQuestTracker() {
   const q = QUESTS.find(q => P.quests[q.id] && P.quests[q.id].s !== 'done');
   const bl = (P.bounty ? P.bounty.active : []).map(a => `<div class="qo sm${bountyReady(a) ? ' ready' : ''}">${esc(BY_ID[a.id].name)}: ${esc(bountyReady(a) ? 'return to the board' : bountyProgress(a))}</div>`).join('');
-  const bh = bl ? `<div class="qh sm">Bounties</div>${bl}` : '';
+  const sq = activeSQ().sort((a, b) => (b.main ? 1 : 0) - (a.main ? 1 : 0)).slice(0, 3);
+  const sh = sq.length ? `<div class="qh sm">Tasks</div>${sq.map(t => `<div class="qo sm${sqReady(t) ? ' ready' : ''}">${t.main ? '★ ' : ''}${esc(t.name)}: ${esc(objective(t))}</div>`).join('')}` : '';
+  const bh = sh + (bl ? `<div class="qh sm">Bounties</div>${bl}` : '');
   if (!q) { const nq = nextQuest(); hud.quest.innerHTML = (nq ? `<div class="qh">New task</div><div class="qo">Speak with Elder Maren in Hearthmere</div>` : '') + bh; return; }
   const st = P.quests[q.id];
   let obj;
@@ -118,7 +121,7 @@ export function updateQuestTracker() {
 
 function questTarget() {
   const q = QUESTS.find(q => P.quests[q.id] && P.quests[q.id].s !== 'done');
-  if (!q) return nextQuest() ? { x: 4, z: 6.5 } : null;
+  if (!q) return nextQuest() ? { x: 4, z: 6.5 } : sideTarget();
   if (P.quests[q.id].s === 'ready') return { x: 4, z: 6.5 };
   return LOC[q.target];
 }
@@ -175,9 +178,9 @@ export function updateHUD(dt) {
   // hotbar
   for (let i = 0; i < SPELLS.length; i++) {
     const sp = SPELLS[i], el = hud.slots[i];
-    const cd = Math.max(0, pl.cds[sp.id] || 0) / sp.cd;
+    const cd = Math.max(0, pl.cds[sp.id] || 0) / cdOf(sp);
     el.style.setProperty('--p', cd);
-    el.classList.toggle('off', (sp.res === 'mana' ? pl.mana : pl.stam) < sp.cost || (!!sp.req && lvl('sorcery') < sp.req));
+    el.classList.toggle('off', (sp.res === 'mana' ? pl.mana : pl.stam) < costOf(sp) || (!!sp.req && lvl('sorcery') < sp.req));
   }
   hud.slots[SPELLS.length].style.setProperty('--p', Math.max(0, pl.potCd) / 1.5);
   hud.slots[SPELLS.length + 1].style.setProperty('--p', Math.max(0, pl.potCd) / 1.5);
@@ -325,6 +328,8 @@ function heroHTML() {
     ['Spell damage', Math.round(S.spellMult * 100) + '%'], ['Critical chance', S.crit.toFixed(0) + '%'], ['Critical damage', Math.round(S.critMult * 100) + '%'],
     ['Life regeneration', S.regen.toFixed(1) + '/s'], ['Mana regeneration', S.mregen.toFixed(1) + '/s'], ['Movement speed', Math.round(S.ms * 100) + '%'],
     ['Damage reduction', Math.round(S.dr * 100) + '%'], ['Life leech', (S.leech * 100).toFixed(1) + '%'],
+    ...[['Evasion', S.evade, v => Math.round(v * 100) + '%'], ['Cooldown recovery', S.cdr, v => '+' + Math.round(v * 100) + '%'], ['Mana cost', S.mcost, v => '−' + Math.round(v * 100) + '%'],
+      ['Thorns', S.thorns, v => v], ['Life on kill', S.lok, v => v], ['Mana on kill', S.mok, v => v]].filter(r => r[1] > 0).map(([a, v, fm]) => [a, fm(v)]),
   ];
   return `<div class="hero">
     <div class="col"><h3>Equipment</h3><div class="eqgrid">${eqs.flat().map(s => s ? `<div class="eqc"><div class="eql">${SLOT_NAME[s]}</div>${slotHTML(P.eq[s], 'eq:' + s, `data-eq="${s}"`)}</div>` : '<div></div>').join('')}</div>
@@ -337,6 +342,34 @@ function skillsHTML() {
   return `<div class="skhead"><div><span class="big">${combatLevel()}</span> Combat level</div><div><span class="big">${total}</span> Total level</div></div>
   <div class="skgrid">${SKILLS.map(s => { const L = lvl(s.id), xp = P.xp[s.id] || 0, a = xpFor(L), b = xpFor(L + 1), k = L >= 99 ? 1 : (xp - a) / (b - a); return `<div class="sk" data-tip="sk:${s.id}"><div class="ski">${skIcon(s.id)}</div><div class="skn">${s.name}</div><div class="skl">${L}<span>/99</span></div><div class="skb"><i style="width:${(k * 100).toFixed(1)}%;background:${s.col}"></i></div></div>`; }).join('')}</div>
   <div class="hint">Skills rise by doing. Strike to train Melee, cast to train Sorcery, take hits to train Defence. Chop trees and mine veins with E, and forge gear at the Hearthmere forge.</div>`;
+}
+// the visible part of the tree; kept between renders so allocating a node does not reset the view
+const TREE_FIT = { x: -22, y: -22, w: 44 };
+const treeView = { ...TREE_FIT };
+let tDrag = null, tSvg = null;
+const setTreeView = () => { if (tSvg) tSvg.setAttribute('viewBox', `${treeView.x} ${treeView.y} ${treeView.w} ${treeView.w}`); };
+addEventListener('pointermove', e => {
+  if (!tDrag || !tSvg || !tSvg.isConnected) return;
+  const dx = e.clientX - tDrag.x, dy = e.clientY - tDrag.y;
+  if (!tDrag.moved && Math.hypot(dx, dy) < 5) return;
+  tDrag.moved = true; hideTip();
+  const k = treeView.w / tSvg.getBoundingClientRect().width;
+  treeView.x = tDrag.vx - dx * k; treeView.y = tDrag.vy - dy * k; setTreeView();
+});
+addEventListener('pointerup', () => { if (tDrag && tDrag.moved && tSvg) { tSvg.dataset.dragged = '1'; const s_ = tSvg; setTimeout(() => { delete s_.dataset.dragged; }, 0); } tDrag = null; });
+function wireTree(body) {
+  const svg = body.querySelector('svg.tree'); if (!svg) return;
+  tSvg = svg;
+  const toTree = (cx, cy) => { const r = svg.getBoundingClientRect(); return [treeView.x + (cx - r.left) / r.width * treeView.w, treeView.y + (cy - r.top) / r.height * treeView.w]; };
+  svg.addEventListener('wheel', e => {
+    e.preventDefault();
+    const [mx, my] = toTree(e.clientX, e.clientY);
+    const w = clamp(treeView.w * (e.deltaY > 0 ? 1.15 : 1 / 1.15), 9, 48);
+    treeView.x = mx - (mx - treeView.x) * w / treeView.w; treeView.y = my - (my - treeView.y) * w / treeView.w; treeView.w = w;
+    setTreeView();
+  }, { passive: false });
+  svg.addEventListener('pointerdown', e => { if (e.button === 0) tDrag = { x: e.clientX, y: e.clientY, vx: treeView.x, vy: treeView.y, moved: false }; });
+  const fit = body.querySelector('#ptFit'); if (fit) fit.addEventListener('click', () => { Object.assign(treeView, TREE_FIT); setTreeView(); sfx('click'); });
 }
 function treeHTML() {
   const pts = passivePoints();
@@ -353,19 +386,24 @@ function treeHTML() {
     const on = P.passives.includes(n.id), can = canAllocate(n.id);
     nodes += `<g class="pn ${on ? 'on' : ''} ${can ? 'can' : ''} ${n.kind}" data-pt="${n.id}" data-tip="pt:${n.id}"><circle cx="${n.x}" cy="${n.y}" r="${r + 0.18}" class="ring" style="stroke:${col[n.theme]}"/><circle cx="${n.x}" cy="${n.y}" r="${r}" class="core" style="${on ? `fill:${col[n.theme]}` : ''}"/></g>`;
   }
-  return `<div class="treehead"><div><span class="big">${pts}</span> point${pts === 1 ? '' : 's'} to spend</div><div class="dim">Earn points from combat levels and completed quests. Allocate nodes connected to ones you own.</div><button class="btn sm" id="ptReset">Reset tree</button></div>
-  <div class="treewrap"><svg viewBox="-10.5 -10.5 21 21" class="tree"><text x="0" y="-9.6" class="tl" fill="#e0644a">Might</text><text x="8.6" y="6.4" class="tl" fill="#6f98ff">Arcana</text><text x="-8.6" y="6.4" class="tl" fill="#7fc26a">Fortitude</text>${lines}${nodes}</svg></div>`;
+  const lab = (t, deg, r, c, cls = 'tl') => `<text x="${(Math.cos(deg * Math.PI / 180) * r).toFixed(2)}" y="${(Math.sin(deg * Math.PI / 180) * r + 0.25).toFixed(2)}" class="${cls}" fill="${c}">${t}</text>`;
+  const labels = '<text x="0" y="-20.75" class="tl" fill="#e0644a">Might</text><text x="16.7" y="11.95" class="tl" fill="#6f98ff">Arcana</text><text x="-16.7" y="11.95" class="tl" fill="#7fc26a">Fortitude</text>' +
+    lab('Spellsword', -30, 16.3, '#d4b06a', 'tl sm') + lab('Warding', 90, 16.3, '#d4b06a', 'tl sm') + lab('Juggernaut', 210, 16.3, '#d4b06a', 'tl sm');
+  const v = treeView;
+  return `<div class="treehead"><div><span class="big">${pts}</span> point${pts === 1 ? '' : 's'} to spend</div><div class="dim">Earn points from combat levels and completed quests. Allocate nodes connected to ones you own. Scroll to zoom, drag to move.</div><span class="tbtns"><button class="btn sm" id="ptFit">Show all</button><button class="btn sm" id="ptReset">Reset tree</button></span></div>
+  <div class="treewrap"><svg viewBox="${v.x} ${v.y} ${v.w} ${v.w}" class="tree">${labels}${lines}${nodes}</svg></div>`;
 }
 function journalHTML() {
-  const rows = QUESTS.map(q => {
+  const rows = { active: '', done: '' };
+  QUESTS.forEach(q => {
     const st = P.quests[q.id];
-    if (!st) return '';
+    if (!st) return;
     const done = st.s === 'done';
     let obj = '';
     if (!done) obj = st.s === 'ready' ? 'Return to Elder Maren for your reward.' : q.gather ? `Gather logs ${st.c.logs}/${q.gather.logs} and ore ${st.c.ore}/${q.gather.ore}.` : `Progress ${st.c}/${q.n}. Head for ${LOC[q.target].name}.`;
-    return `<div class="jq ${done ? 'done' : ''}"><div class="jn">${esc(q.name)}${done ? ' <span>Complete</span>' : ''}</div><div class="jd">${esc(q.intro)}</div>${obj ? `<div class="jo">${esc(obj)}</div>` : ''}</div>`;
-  }).join('');
-  return `<div class="journal">${rows || '<div class="dim">No quests yet. Elder Maren waits by the well in Hearthmere.</div>'}</div>`;
+    rows[done ? 'done' : 'active'] += `<div class="jq ${done ? 'done' : ''}"><div class="jn">${esc(q.name)}${done ? ' <span>Complete</span>' : ''}</div><div class="jd">${esc(q.intro)}</div>${obj ? `<div class="jo">${esc(obj)}</div>` : ''}</div>`;
+  });
+  return `<div class="journal">${rows.active || (rows.done ? '' : '<div class="dim">No quests yet. Elder Maren waits by the well in Hearthmere.</div>')}${sideJournalHTML('active')}${rows.done ? `<h3>Completed</h3>${rows.done}` : ''}${sideJournalHTML('done')}</div>`;
 }
 function wireBook(body) {
   body.querySelectorAll('[data-inv]').forEach(el => {
@@ -373,7 +411,8 @@ function wireBook(body) {
     el.addEventListener('contextmenu', e => { e.preventDefault(); const i = +el.dataset.inv; const it = P.inv[i]; if (!it) return; P.inv.splice(i, 1); dropItem(it, pl.pos.x, pl.pos.z); emit('inv'); hideTip(); });
   });
   body.querySelectorAll('[data-eq]').forEach(el => el.addEventListener('click', () => { if (P.eq[el.dataset.eq]) { sfx('click'); unequip(el.dataset.eq); hideTip(); } }));
-  body.querySelectorAll('[data-pt]').forEach(el => el.addEventListener('click', () => { if (allocate(+el.dataset.pt)) { sfx('level'); renderBook(); } else sfx('deny'); }));
+  body.querySelectorAll('[data-pt]').forEach(el => el.addEventListener('click', () => { if (el.ownerSVGElement && el.ownerSVGElement.dataset.dragged) return; if (allocate(+el.dataset.pt)) { sfx('level'); renderBook(); } else sfx('deny'); }));
+  wireTree(body);
   const rb = body.querySelector('#ptReset'); if (rb) rb.addEventListener('click', () => { resetPassives(); sfx('click'); renderBook(); });
   body.querySelectorAll('[data-food]').forEach(el => el.addEventListener('click', () => { eatFood(el.dataset.food); hideTip(); renderBook(); }));
   body.querySelectorAll('[data-elx]').forEach(el => el.addEventListener('click', () => { drinkElixir(el.dataset.elx); hideTip(); renderBook(); }));
@@ -440,8 +479,13 @@ function dialog(name, title, text, options) {
 }
 const LORE = 'Gloamreach was a march of watchfires once. The Wardens kept them lit against what walks between dusk and dark. The last Warden swore never to leave his post, and he kept that oath past death. Now his fire calls the dead.';
 function openTalk(id) {
-  if (id === 'merchant') { openTrade(); return; }
-  if (id === 'smith') { openForge(); return; }
+  if (id === 'merchant' || id === 'smith') {
+    const qo = questOpts(id, () => openTalk(id), true);
+    if (!qo.length) { if (id === 'merchant') openTrade(); else openForge(); return; }
+    if (id === 'merchant') dialog('Odo', 'Trader', 'Ah, my favourite customer! Buying, selling, or helping an honest trader out of a pickle?', [...qo, ['Let me see your wares', openTrade], ['Farewell', closeUI]]);
+    else dialog('Brakka', 'Smith', 'Hm. You again. Want the forge, or want work?', [...qo, ['Use the forge', openForge], ['Farewell', closeUI]]);
+    return;
+  }
   if (id !== 'elder') { openTalkExtra(id); return; }
   const ready = QUESTS.find(q => P.quests[q.id] && P.quests[q.id].s === 'ready');
   const active = QUESTS.find(q => P.quests[q.id] && P.quests[q.id].s === 'active');
@@ -461,7 +505,8 @@ function openTalk(id) {
     dialog('Elder Maren', 'Hearthmere', nq.intro, [[`Accept: ${nq.name}`, () => { acceptQuest(nq); updateQuestTracker(); closeUI(); }], ['Tell me of Gloamreach', () => dialog('Elder Maren', 'Hearthmere', LORE, [['Back', () => openTalk('elder')]])], ['Not yet', closeUI]]);
     return;
   }
-  dialog('Elder Maren', 'Hearthmere', 'You have done all I could ask, and more. The roads are yours, warden. Hunt, gather, forge. Odo pays fair for good steel.', [['Farewell', closeUI]]);
+  const qo = questOpts('elder', () => openTalk('elder'));
+  dialog('Elder Maren', 'Hearthmere', qo.length ? 'The Warden is gone, but his fire is not, I think. Sit with me a while, warden. There is more to tell.' : 'You have done all I could ask, and more. The roads are yours, warden. Hunt, gather, forge. Odo pays fair for good steel.', [...qo, ['Tell me of Gloamreach', () => dialog('Elder Maren', 'Hearthmere', LORE, [['Back', () => openTalk('elder')]])], ['Farewell', closeUI]]);
 }
 
 // ---------- trading ----------
@@ -554,7 +599,7 @@ function renderForge() {
       const k = t.bonus.find(b => !it.affixes.some(a => a.k === b) && AFFIX[b].slots.includes(it.slot)) || t.bonus.find(b => !it.affixes.some(a => a.k === b));
       if (k) it.affixes.push({ k, v: AFFIX[k].roll(it.ilvl) });
     }
-    addItem(it); addXp('smithing', t.xp);
+    addItem(it); addXp('smithing', t.xp); bump('forge');
     sfx('mine'); setTimeout(() => sfx('mine'), 180); if (rar === 3) sfx('legend');
     emit('msg', `You forge ${it.name}.`, 'loot', it.rarity);
     save(); renderForge();

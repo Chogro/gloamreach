@@ -5,8 +5,9 @@ import { P, S, lvl, MAT, recalc, save, INV_MAX, BLESS } from './game.js';
 import { itemIcon, AFFIX, RARITY } from './items.js';
 import { FOOD, cook, burnChance, BREWS, maxBrew, brew, ELIXIR, drinkElixir, HERB, STASH_MAX, toStash, fromStash, bountyState, acceptBounty, turnInBounty, bountyReady, bountyProgress, BY_ID, BOUNTY_MAX,
   reforgeCost, canReforge, reforge, LORE, MAPS, DIARY, tierDone, claimDiary, SHRINES, shrinesFound, loreCount, foodCount, bump } from './content.js';
-import { openUI, closeUI, dialog, hideTip, slotHTML, matsHTML } from './ui.js';
+import { dialog, dialog as dialogUI, openUI, closeUI, hideTip, slotHTML, matsHTML } from './ui.js';
 import { sfx } from './audio.js';
+import { questOpts } from './quests.js';
 
 const $ = id => document.getElementById(id);
 let cur = null;
@@ -157,6 +158,9 @@ function sellFish() {
 export function openTalkExtra(id) {
   const n = G.npcs.find(x => x.id === id);
   const bye = ['Farewell', closeUI];
+  const qo = questOpts(id, () => openTalkExtra(id));
+  let first = true; // quest choices go on the greeting only, not on the follow-up pages
+  const dialog = (a, b, c, o) => { const extra = first ? qo : []; first = false; return dialogUI(a, b, c, [...extra, ...o]); };
   if (id === 'innkeep') return dialog('Tamsin', 'The Drowsy Lantern', 'Welcome in, warden. Cook what you catch on my hearth out front; it burns less than any campfire. And if you are too tired to cook, I keep a pot of roast hare going.',
     [['Cook at the hearth', () => openCook('hearth')], ['Buy 3 Roast Hare (30 gold)', () => { if (P.gold < 30) { sfx('deny'); emit('msg', 'Not enough gold.', 'warn'); return; } P.gold -= 30; P.food.hare = (P.food.hare || 0) + 3; sfx('coin'); emit('msg', 'Tamsin wraps up three roast hares. Press C to eat.'); emit('inv'); openTalkExtra(id); }],
       ['Heard any rumours?', () => dialog('Tamsin', 'The Drowsy Lantern', pick(RUMOURS), [['Another', () => openTalkExtra(id)], bye])], bye]);

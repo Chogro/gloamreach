@@ -647,7 +647,7 @@ export function updateNPCs(dt, cam) {
     if (n.id === 'elder') {
       const ready = Object.values(P.quests).some(q => q.s === 'ready');
       const avail = !ready && !!nextQuest();
-      n.el.dataset.mark = ready ? '?' : avail ? '!' : '';
-    }
+      n.el.dataset.mark = ready ? '?' : avail ? '!' : G.npcMark ? G.npcMark(n.id) : '';
+    } else if (G.npcMark) { const m = G.npcMark(n.id); if (n.el.dataset.mark !== m) n.el.dataset.mark = m; }
   }
 }

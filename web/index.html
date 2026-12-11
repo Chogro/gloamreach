@@ -156,10 +156,13 @@ h3{font-size:15px;color:var(--gold);margin:4px 0 8px;letter-spacing:.03em}
 .skl{font:900 22px Cinzel;color:#fff;grid-row:span 2}.skl span{font-size:13px;color:var(--dim)}
 .skb{height:6px;background:#000;border:1px solid #3a2e1e}.skb i{display:block;height:100%}
 .treewrap{display:grid;place-items:center}
-svg.tree{width:min(640px,100%);height:auto;aspect-ratio:1}
+svg.tree{width:min(760px,100%,68vh);height:auto;aspect-ratio:1;cursor:grab;touch-action:none;background:radial-gradient(circle,#1d160e 0,#120d08 70%);border:1px solid #3a2e1e;border-radius:8px}
+svg.tree:active{cursor:grabbing}
+.tbtns{display:flex;gap:8px;margin-left:auto}.tbtns .btn{width:auto;margin:0}
 svg.tree line{stroke:#3d3224;stroke-width:.14}
 svg.tree line.on{stroke:#d4b06a;stroke-width:.2}
-svg.tree .tl{font:700 .7px Cinzel;text-anchor:middle}
+svg.tree .tl{font:700 1.1px Cinzel;text-anchor:middle;pointer-events:none}
+svg.tree .tl.sm{font-size:.55px;opacity:.85}
 .pn{cursor:pointer}
 .pn .core{fill:#221a12;stroke:#000;stroke-width:.06}
 .pn .ring{fill:none;stroke-width:.1;opacity:.5}
@@ -177,7 +180,7 @@ svg.tree .tl{font:700 .7px Cinzel;text-anchor:middle}
 #mapC{width:min(640px,100%);height:auto;aspect-ratio:1;border:1px solid #6b5636;border-radius:4px}
 /* dialog */
 #dialog{width:min(640px,94vw);top:auto;bottom:24px;transform:translateX(-50%)}
-.dlgtext{font-size:17px;line-height:1.5;color:#ede3cc;margin:0 0 12px}
+.dlgtext{font-size:17px;line-height:1.5;color:#ede3cc;margin:0 0 12px;white-space:pre-line}
 #dlgTitle{color:var(--dim);font-size:14px}
 .opt{display:flex;gap:10px;align-items:center;width:100%;text-align:left;background:none;border:none;border-top:1px solid #3a2e1e;padding:10px 6px;font-size:16px;color:#f1dca8}
 .opt:hover,.opt:focus-visible{background:#2a2117;outline:none}
