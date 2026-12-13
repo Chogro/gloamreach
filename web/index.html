@@ -36,6 +36,8 @@ kbd{font:700 12px Cinzel,serif;background:#2a2117;border:1px solid #8a6d3b;borde
 #cstrip .m.minor{font-size:10px;color:#a3967b}
 #cstrip .m.loc{width:10px;height:10px;border:2px solid #d6c08e;transform:translate(-50%,-50%) rotate(45deg);background:rgba(0,0,0,.4)}
 #cstrip .m.q{width:13px;height:13px;background:#ffcf3a;border:2px solid #4a3608;transform:translate(-50%,-50%) rotate(45deg);box-shadow:0 0 10px #ffb400}
+#cstrip .m.q.task{width:10px;height:10px;background:#fff0b8;box-shadow:0 0 6px #ffd86a}
+#cstrip .m.q.bounty{width:9px;height:9px;background:#ff9a4a;box-shadow:0 0 6px #ff7a20}
 #cstrip .m.foe{width:7px;height:7px;border-radius:50%;background:#e0312a;box-shadow:0 0 6px #ff2a1a;top:80%}
 #compass::after{content:"";position:absolute;left:50%;top:-6px;border:6px solid transparent;border-top-color:var(--gold);transform:translateX(-50%)}
 #target{position:absolute;top:52px;left:50%;transform:translateX(-50%);text-align:center;width:300px}
@@ -52,7 +54,9 @@ kbd{font:700 12px Cinzel,serif;background:#2a2117;border:1px solid #8a6d3b;borde
 #zone .zn{font:900 clamp(30px,4.4vw,54px)/1.05 Cinzel,serif;color:#f4e6c4;text-shadow:0 2px 14px #000,0 0 30px rgba(0,0,0,.8);letter-spacing:.04em}
 #zone .zs{font-size:17px;color:#d9cba8;font-style:italic;text-shadow:0 1px 6px #000;margin-top:6px}
 @keyframes zone{0%{opacity:0;transform:translateY(8px)}12%{opacity:1;transform:none}75%{opacity:1}100%{opacity:0}}
-#quest{position:absolute;top:14px;right:18px;max-width:300px;text-align:right;text-shadow:0 1px 3px #000,0 0 8px #000}
+#quest{position:absolute;top:226px;right:18px;max-width:300px;text-align:right;text-shadow:0 1px 3px #000,0 0 8px #000}
+#minimap{position:absolute;top:12px;right:16px;width:200px;height:200px;border-radius:50%;border:2px solid rgba(212,176,106,.7);box-shadow:0 0 0 3px rgba(8,6,4,.75),0 4px 18px rgba(0,0,0,.6);overflow:hidden;pointer-events:none}
+#minimap canvas{width:100%;height:100%;display:block}
 #quest .qh{font:700 15px Cinzel,serif;color:var(--gold)}
 #quest .qo{font-size:15px;color:#e9dfc9}
 #quest .qo::before{content:"◆ ";color:#ffcf3a;font-size:11px}
@@ -269,7 +273,7 @@ svg.tree .tl.sm{font-size:.55px;opacity:.85}
 #death{background:radial-gradient(rgba(60,0,0,.35),rgba(0,0,0,.85))}
 #death h1{font-size:clamp(34px,6vw,58px);color:#c8261a;margin:0 0 6px;text-shadow:0 0 20px #000}
 #abandonConfirm{margin-top:8px;padding:10px;border:1px solid #8a2a1a;border-radius:6px;background:#2a100a}
-@media(max-width:640px){.orb{width:84px;height:84px}.slot{width:40px;height:40px}#stam{width:200px}#log{display:none}#quest{max-width:180px;font-size:13px}}
+@media(max-width:640px){.orb{width:84px;height:84px}.slot{width:40px;height:40px}#stam{width:200px}#log{display:none}#quest{max-width:180px;font-size:13px;top:154px}#minimap{width:130px;height:130px}}
 </style>
 <script type="importmap">
 {"imports":{"three":"./vendor/three/build/three.module.js","three/addons/":"./vendor/three/examples/jsm/"}}
@@ -283,6 +287,7 @@ svg.tree .tl.sm{font-size:.55px;opacity:.85}
   <div id="boss" class="hidden"><div id="bossName">The Ashen Warden</div><div class="tbar"><i id="bossFill"></i></div></div>
   <div id="target" class="hidden"><div id="tName"></div><div class="tbar"><i id="tFill"></i></div><div id="tLvl"></div></div>
   <div id="zone"></div>
+  <div id="minimap"><canvas id="mmC" width="200" height="200"></canvas></div>
   <div id="quest"></div>
   <div id="buffs"></div>
   <div id="event" class="hidden"></div>

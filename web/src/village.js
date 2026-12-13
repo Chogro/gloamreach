@@ -262,6 +262,7 @@ export function buildVillage2(scene) {
     for (let i = 0; i < 7; i++) { const p = add(g, new THREE.PlaneGeometry(0.42, 0.55), paper, -0.95 + (i % 4) * 0.62 + (i > 3 ? 0.3 : 0), 1.95 - (i > 3 ? 0.62 : 0), 0.07); p.rotation.z = rr(-0.12, 0.12); }
     bake(g);
     addCollider({ box: true, x: bx, z: bz, hx: 1.4, hz: 0.2, c: Math.cos(rot), s: Math.sin(rot), top: 99 });
+    W.board = { x: bx, z: bz };
     G.spots.push({ x: bx, y, z: bz, range: 3, dot: 0.3, label: 'Read the bounty board', use: () => openBoard() });
     const [nx, nz] = toWorld(bx, bz, rot, 2.4, 0.9);
     makeNPC('captain', 'Captain Hollis', 'Watch captain · bounties', nx, nz, { skin: 0xc49a7a, cloth: 0x5a2a22, bulk: 1.15, hat: 0x3a3a40 }, { yaw: rot });

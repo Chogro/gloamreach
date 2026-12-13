@@ -4,8 +4,11 @@ import * as THREE from 'three';
 import { G, on, emit, pick } from './util.js';
 import { P, S, combatLevel, addXp, addItem, MAT, save, recalc } from './game.js';
 import { makeItem, makeSetItem, makeLegendary, LEGENDARY } from './items.js';
-import { LOC, W, groundAt, DX, BARROW, CAVE, WATER } from './world.js';
-import { FOOD, ELIXIR, loreCount, LORE } from './content.js';
+import { LOC, W, groundAt, DX, BARROW, CAVE, WATER, trees, ores, fires } from './world.js';
+import { FOOD, ELIXIR, loreCount, LORE, SHRINES, BY_ID, bountyReady } from './content.js';
+import { REGIONS } from './enemies.js';
+import { QUESTS, nextQuest } from './game.js';
+import { fishSpots } from './valley.js';
 import { dialog } from './ui.js';
 import { sfx } from './audio.js';
 
@@ -43,7 +46,7 @@ export const SQ = [
     intro: 'Sister Ilse says the Ninefold Stones remember the first oath, older than any Warden. Carry the ember to the heartstone and ask the beasts in the stone for their strength. Then speak with Ilse: she will know what it means if they answer.',
     steps: [
       { t: 'visit', at: 'stones', text: 'Carry the ember to the Ninefold Stones' },
-      { t: 'fn', check: () => !!P.blessing, text: 'Take a blessing at the heartstone' },
+      { t: 'fn', check: () => !!P.blessing, at: 'stones', text: 'Take a blessing at the heartstone' },
       { t: 'talk', npc: 'priest', opt: 'The stones answered me', text: 'Tell Sister Ilse what happened at the stones', say: 'The Ox, the Owl and the Hare took the oath before the first watchfire was lit. If they still answer you, then the vigil is not over. It has passed to you. Go and tell Maren; she has waited a long time to hear it.' },
     ],
     done: 'So the stones answer you. Then the vigil passes to you, whether you wished it or not. Wear this. It belonged to the last company of the watch.',
@@ -53,7 +56,7 @@ export const SQ = [
     steps: [
       { t: 'kill', type: 'skeleton', n: 12, night: true, text: 'Slay Bonewalkers at night' },
       { t: 'kill', type: 'elite', n: 1, text: 'Slay a champion' },
-      { t: 'fn', check: () => !!P.lore.warden3, text: 'Read the last page of the Warden\'s journal in the vigil chamber' },
+      { t: 'fn', check: () => !!P.lore.warden3, at: { x: BARROW.x - 8.5, z: BARROW.z + 126 }, text: 'Read the last page of the Warden\'s journal in the vigil chamber' },
     ],
     done: 'Then hear the old words, warden: "I keep the fire so that others may sleep." Hearthmere sleeps tonight because of you. Take this from our oldest vault. It has waited for someone worthy of it.',
     reward: { gold: 900, xp: { melee: 5000, sorcery: 5000, defence: 3000 }, legendary: 16, pp: 1 } },
@@ -140,8 +143,8 @@ export const SQ = [
   { id: 'i_words', giver: 'priest', name: 'Words of the Wardens', pre: () => sqDone('i_pilgrim'),
     intro: 'The last Warden kept a journal, and its pages lie in the burial halls beneath the barrow. Read them for me. I want to know what he feared, at the end.',
     steps: [
-      { t: 'fn', check: () => !!P.lore.warden1, text: 'Read the Warden\'s journal in the first crypt of the Barrow Depths' },
-      { t: 'fn', check: () => !!P.lore.warden2, text: 'Find the second page in the ossuary crypt' },
+      { t: 'fn', check: () => !!P.lore.warden1, at: { x: BARROW.x - 12.6, z: BARROW.z + 28.2 }, text: 'Read the Warden\'s journal in the first crypt of the Barrow Depths' },
+      { t: 'fn', check: () => !!P.lore.warden2, at: { x: BARROW.x - 14.6, z: BARROW.z + 74 }, text: 'Find the second page in the ossuary crypt' },
     ],
     done: 'He was afraid of forgetting. Not of dying: of forgetting why. Remember for him, warden.',
     reward: { gold: 260, xp: { sorcery: 1500, vitality: 1000 }, pp: 1 } },
@@ -231,7 +234,7 @@ function advance(q) {
 export function stepCount(q) {
   const s = st(q), sp = q.steps[s.i];
   if (!sp) return [1, 1];
-  if (sp.t === 'kill') return [s.c, sp.n];
+  if (sp.t === 'kill') return [Math.min(sp.n, killsFor(s, s.i)), sp.n];
   if (sp.t === 'count') return [Math.min(sp.n, tally(sp.k) - (s.base || 0)), sp.n];
   if (sp.t === 'find') return [s.got.length, findSpots(q, sp).length];
   return [0, 1];
@@ -244,9 +247,11 @@ export function objective(q) {
   if (sp.t === 'bring') return Object.entries(sp.mats).map(([k, v]) => `${MAT[k].name} ${Math.min(P.mats[k] || 0, v)}/${v}`).join(' · ');
   if (sp.t === 'talk' && sp.take) return `${sp.text} (${Object.entries(sp.take).map(([k, v]) => `${MAT[k].name} ${Math.min(P.mats[k] || 0, v)}/${v}`).join(', ')})`;
   const [a, b] = stepCount(q);
-  return b > 1 ? `${sp.text} ${a}/${b}` : sp.text;
+  const wait = sp.t === 'kill' && sp.night && !night() ? ' (after dusk)' : '';
+  return (b > 1 ? `${sp.text} ${a}/${b}` : sp.text) + wait;
 }
-const night = () => (G.night || 0) > 0.5;
+const night = () => (G.night || 0) > 0.3;
+const killsFor = (s, i) => (s.k && s.k[i] != null) ? s.k[i] : (i === s.i ? s.c || 0 : 0);
 const inCave = (x, z) => x > DX && z > 250, inBarrow = (x, z) => x > DX && z <= 250;
 function inPlace(at, x, z) {
   if (at === 'cave') return inCave(x, z);
@@ -262,6 +267,7 @@ function checkSteps() {
     if (sp.t === 'count') ok = tally(sp.k) - (s.base || 0) >= sp.n;
     else if (sp.t === 'visit') ok = inPlace(sp.at, pl.pos.x, pl.pos.z);
     else if (sp.t === 'fn') { try { ok = !!sp.check(); } catch (e) { } }
+    else if (sp.t === 'kill') ok = killsFor(s, s.i) >= sp.n;
     if (ok) advance(q);
   }
 }
@@ -269,12 +275,20 @@ on('kill', e => {
   if (!e || !e.def) return;
   for (const q of SQ) {
     if (!sqActive(q)) continue;
-    const s = st(q), sp = q.steps[s.i];
-    if (!sp || sp.t !== 'kill') continue;
-    const match = sp.type === e.type || (sp.type === 'elite' && e.elite) || (sp.type === 'any' && !e.def.passive);
-    if (!match || (sp.night && !night()) || (sp.where && !inPlace(sp.where, e.pos.x, e.pos.z))) continue;
-    s.c++;
-    if (s.c >= sp.n) advance(q); else emit('quest');
+    const s = st(q);
+    let hit = false;
+    for (let i = s.i; i < q.steps.length && q.steps[i].t === 'kill'; i++) {
+      const sp = q.steps[i];
+      const match = sp.type === e.type || (sp.type === 'elite' && e.elite) || (sp.type === 'any' && !e.def.passive);
+      const dark = night() || (e.region && e.region.night);
+      if (!match || (sp.night && !dark) || (sp.where && !inPlace(sp.where, e.pos.x, e.pos.z))) continue;
+      if (!s.k) s.k = {};
+      const n = killsFor(s, i);
+      if (n < sp.n) { s.k[i] = n + 1; hit = true; }
+    }
+    if (!hit) continue;
+    while (sqActive(q) && s.i < q.steps.length && q.steps[s.i].t === 'kill' && killsFor(s, s.i) >= q.steps[s.i].n) advance(q);
+    emit('quest');
   }
 });
 on('inv', () => { if (SQ.some(q => sqActive(q) && (step(q) || {}).t === 'bring')) emit('quest'); });
@@ -406,20 +420,100 @@ function takeObj(o) {
 }
 
 // ---------- where the next step points ----------
-export function sideTarget() {
-  const pl = G.player;
-  const under = (x, z) => x > DX && !(pl && pl.pos.x > DX) ? (inCave(x, z) ? W.caveExit : W.barrowExit) || { x, z } : { x, z };
-  for (const q of SQ) {
-    if (!sqActive(q)) continue;
-    if (sqReady(q)) { const n = G.npcs.find(n => n.id === q.giver); if (n) return { x: n.x, z: n.z }; continue; }
-    const sp = step(q);
-    if (sp.t === 'visit') return sp.at === 'cave' ? under(CAVE.x, CAVE.z) : sp.at === 'barrow' ? under(BARROW.x, BARROW.z) : LOC[sp.at];
-    if (sp.t === 'find') { const o = objs.find(o => o.sp === sp && objOn(o)); if (o) return under(o.x, o.z); }
-    if (sp.t === 'talk') { const n = G.npcs.find(n => n.id === sp.npc); if (n) return { x: n.x, z: n.z }; }
-    if (sp.t === 'kill' && sp.where) return sp.where === 'cave' ? under(CAVE.x, CAVE.z) : LOC[sp.where];
-  }
+// ---------- where each task points ----------
+// Every active quest, task and bounty gets a target. Places underground are reached through their entrances,
+// so a target below ground points at the stair while you are outside, and the other way round.
+const zoneOf = (x, z) => x <= DX ? 'out' : z > 250 ? 'cave' : 'barrow';
+const ENTER = { barrow: () => ({ x: LOC.ruins.x, z: LOC.ruins.z + 2.4 }), cave: () => W.caveExit || LOC.quarry };
+const LEAVE = { barrow: { x: BARROW.x, z: BARROW.z - 6.5 }, cave: { x: CAVE.x, z: CAVE.z - 3.8 } };
+export function route(t) {
+  const pl = G.player; if (!t || !pl) return t;
+  const pz = zoneOf(pl.pos.x, pl.pos.z), tz = zoneOf(t.x, t.z);
+  if (pz === tz) return t;
+  return pz !== 'out' ? LEAVE[pz] : ENTER[tz]();
+}
+function nearest(list) {
+  const p = G.player.pos; let best = null, bd = Infinity;
+  for (const o of list) { if (!o) continue; const d = Math.hypot(o.x - p.x, o.z - p.z) + (zoneOf(o.x, o.z) === zoneOf(p.x, p.z) ? 0 : 5000); if (d < bd) { bd = d; best = o; } }
+  return best ? { x: best.x, z: best.z } : null;
+}
+const HOSTILE = ['wolf', 'ghoul', 'skeleton', 'wisp'];
+export function killTarget(type, nightOnly = false) {
+  if (type === 'boss') return { x: BARROW.x, z: BARROW.z + 120 };
+  if (type === 'alpha') { const a = G.enemies.find(e => e.alpha && !e.dead); return a ? { x: a.pos.x, z: a.pos.z } : { x: -70, z: 175 }; }
+  if (type === 'elite') { const e = nearest(G.enemies.filter(e => e.elite && !e.dead && !e.alpha && e.g.visible).map(e => e.pos)); if (e) return e; }
+  const types = type === 'any' || type === 'elite' ? HOSTILE : [type];
+  const dark = night() || nightOnly;
+  return nearest(REGIONS.filter(r => types.includes(r.type) && (nightOnly ? r.night || r.type === 'skeleton' : !r.night || dark)));
+}
+const HERB_AT = { glowcap: 'forest', sunpetal: 'fields', bloodmoss: 'quarry', wraithbloom: 'ruins' };
+export function matTarget(k) {
+  if (k === 'logs') return nearest(trees.filter(t => t.alive && t.x < DX));
+  if (k === 'copper' || k === 'iron' || k === 'star') return nearest(ores.filter(o => o.alive && o.type === k)) || LOC.quarry;
+  if (HERB_AT[k]) return LOC[HERB_AT[k]];
+  if (k === 'perch' || k === 'trout') return nearest(fishSpots.filter(s => !s.deep));
+  if (k === 'eel' || k === 'glimmer') return nearest(fishSpots.filter(s => s.deep));
+  if (k === 'venison' || k === 'hide') return killTarget('deer');
+  if (k === 'hare') return killTarget('hare');
   return null;
 }
+const npcAt = id => { const n = G.npcs.find(n => n.id === id); return n ? { x: n.x, z: n.z } : null; };
+const placeAt = at => typeof at === 'string' ? (at === 'cave' ? { x: CAVE.x, z: CAVE.z } : at === 'barrow' ? { x: BARROW.x, z: BARROW.z } : LOC[at]) : at;
+const missing = m => Object.entries(m).find(([k, v]) => (P.mats[k] || 0) < v);
+function countTarget(k) {
+  if (k === 'fish') return matTarget('perch');
+  if (k === 'glimmer') return matTarget('glimmer');
+  if (k === 'cook') return nearest([npcAt('innkeep'), W.forge, ...fires.filter(f => !f.ref)]);
+  if (k === 'brew') return npcAt('herbalist');
+  if (k === 'forge') return W.forge ? { x: W.forge.x, z: W.forge.z } : npcAt('smith');
+  if (k === 'shrine') { const left = SHRINES.filter(s => !(P.shrines[s.id] || {}).found); return nearest(left.length ? left : SHRINES); }
+  return null;
+}
+export function sqTarget(q) {
+  if (sqReady(q)) return npcAt(q.giver);
+  const s = st(q), sp = q.steps[s.i]; if (!sp) return null;
+  if (sp.t === 'visit') return placeAt(sp.at);
+  if (sp.t === 'find') { const o = objs.find(o => o.sp === sp && objOn(o)); return o ? { x: o.x, z: o.z } : null; }
+  if (sp.t === 'talk') return sp.take && missing(sp.take) ? matTarget(missing(sp.take)[0]) : npcAt(sp.npc);
+  if (sp.t === 'kill') {
+    // the first unfinished kill in the run of kill steps
+    for (let i = s.i; i < q.steps.length && q.steps[i].t === 'kill'; i++) { const k = q.steps[i]; if (killsFor(s, i) < k.n) return k.where ? placeAt(k.where) : killTarget(k.type, k.night); }
+    return null;
+  }
+  if (sp.t === 'count') return countTarget(sp.k);
+  if (sp.t === 'fn') return sp.at ? placeAt(sp.at) : null;
+  if (sp.t === 'bring') { const m = missing(sp.mats); return m ? matTarget(m[0]) : npcAt(q.giver); }
+  return null;
+}
+function mainTarget() {
+  const q = QUESTS.find(q => P.quests[q.id] && P.quests[q.id].s !== 'done');
+  if (!q) return nextQuest() ? { name: 'Speak with Elder Maren', at: npcAt('elder') } : null;
+  const st_ = P.quests[q.id];
+  if (st_.s === 'ready') return { name: q.name, at: npcAt('elder') };
+  if (q.gather) return { name: q.name, at: st_.c.logs < q.gather.logs ? matTarget('logs') : matTarget('copper') };
+  return { name: q.name, at: q.kill === 'boss' ? killTarget('boss') : LOC[q.target] };
+}
+// [{ x, z, name, kind: 'main' | 'task' | 'bounty' }], already routed through dungeon entrances
+let tCache = [], tT = -1;
+export function questTargets() {
+  if (G.t - tT < 0.25 && tT >= 0) return tCache;
+  tT = G.t;
+  const out = [];
+  const add = (t, name, kind) => { const r = route(t); if (r) out.push({ x: r.x, z: r.z, name, kind, far: r !== t }); };
+  const m = mainTarget(); if (m && m.at) add(m.at, m.name, 'main');
+  for (const q of SQ) if (sqActive(q)) add(sqTarget(q), q.name, q.main ? 'main' : 'task');
+  for (const a of (P.bounty ? P.bounty.active : [])) {
+    const b = BY_ID[a.id]; if (!b) continue;
+    let t;
+    if (bountyReady(a)) t = W.board || npcAt('captain');
+    else if (b.bring) { const k = missing(b.bring); t = k ? matTarget(k[0]) : W.board; }
+    else t = killTarget(b.kill);
+    add(t, b.name, 'bounty');
+  }
+  tCache = out;
+  return out;
+}
+export function sideTarget() { const t = questTargets().find(t => t.kind !== 'bounty'); return t || null; }
 export const activeSQ = () => SQ.filter(sqActive);
 
 // ---------- each frame ----------

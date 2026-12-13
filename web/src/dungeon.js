@@ -103,6 +103,8 @@ function buildBarrow() {
     { n: 'corB', r: [-2.5, 2.5, 42, 64] }, { n: 'hall2', r: [-13, 13, 64, 88] }, { n: 'c2L', r: [-21, -13, 70, 78] }, { n: 'c2R', r: [13, 21, 74, 82] },
     { n: 'corC', r: [-2.5, 2.5, 88, 102], open: 'z1' },
   ];
+  // the minimap's picture of the halls, relative to BARROW
+  W.underMap = { rooms: R.map(O => O.r), rings: [[0, 117, 16]], cave: CIRC };
   const inRoom = (x, z) => R.some(O => x > O.r[0] + 0.01 && x < O.r[1] - 0.01 && z > O.r[2] + 0.01 && z < O.r[3] - 0.01);
   const sub = (a0, a1, holes) => {
     let segs = [[a0, a1]];

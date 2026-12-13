@@ -1,11 +1,11 @@
 // Creatures of Gloamreach: procedural models, spawning, AI, elites, the Ashen Warden, and village folk
 import * as THREE from 'three';
-import { G, rr, ri, pick, clamp, lerp, wrapAngle, emit, after } from './util.js';
+import { G, rr, ri, pick, clamp, lerp, wrapAngle, emit, on, after } from './util.js';
 import { LOC, groundAt, terrainHeight, collide, WATER, addCollider, BARROW, CAVE } from './world.js';
 import { gainMap } from './content.js';
 import * as fx from './fx.js';
 import { sfx } from './audio.js';
-import { rollDrops, P, nextQuest } from './game.js';
+import { rollDrops, P, nextQuest, combatLevel } from './game.js';
 import { dropItem, dropGold, dropGlobe, dropPotion } from './loot.js';
 
 let scene;
@@ -214,7 +214,8 @@ export const REGIONS = [
   { type: 'wisp', x: BARROW.x, z: BARROW.z + 110, box: [9, 4], r: 10, n: 3, lvl: [10, 11], respawn: 300 },
   { type: 'boss', x: BARROW.x, z: BARROW.z + 124, r: 0.5, n: 1, lvl: 12, respawn: 240 },
   // the quarry cave
-  { type: 'ghoul', x: CAVE.x + 32, z: CAVE.z + 22, box: [6, 8], r: 10, n: 4, lvl: [6, 8], respawn: 300 },
+  { type: 'ghoul', x: CAVE.x + 32, z: CAVE.z + 22, box: [6, 8], r: 10, n: 4, lvl: [6, 8], respawn: 150 },
+  { type: 'ghoul', x: CAVE.x + 16, z: CAVE.z + 18, box: [4, 4], r: 7, n: 2, lvl: [6, 8], respawn: 150 },
 ];
 const ELITE_AFF = ['Frenzied', 'Stonehide', 'Vampiric', 'Molten'];
 const ELITE_NAMES = ['Grimjaw', 'Vex', 'Moldark', 'Skarra', 'Thessaly', 'Urgoth', 'Brannoch', 'Ilsk', 'Corvane', 'Hask'];
@@ -238,12 +239,13 @@ function spawnPoint(rg) {
 export function spawn(rg, at = null, o = {}) {
   const def = EDEF[rg.type];
   const [x, z] = at || spawnPoint(rg);
-  const lvl = o.lvl || (Array.isArray(rg.lvl) ? ri(rg.lvl[0], rg.lvl[1]) : rg.lvl);
+  const baseLvl = o.lvl || (Array.isArray(rg.lvl) ? ri(rg.lvl[0], rg.lvl[1]) : rg.lvl);
+  const lvl = scaledLevel(def, baseLvl, Array.isArray(rg.lvl) ? rg.lvl[1] : baseLvl);
   const { g, p } = def.build();
   const e = {
     type: rg.type, def, lvl, g, p, region: rg, pos: new THREE.Vector3(x, groundAt(x, z), z), yaw: rr(0, 6.28), yawT: 0,
     state: 'idle', idleT: rr(0, 4), t: rr(0, 10), atkT: 0, wind: 0, flash: 0, slowT: 0, kx: 0, kz: 0, walk: 0, dead: false, deadT: 0,
-    home: { x: rg.x, z: rg.z, r: rg.r }, elite: null, sizeMul: 1,
+    home: { x: rg.x, z: rg.z, r: rg.r }, elite: null, sizeMul: 1, baseLvl, top: Array.isArray(rg.lvl) ? rg.lvl[1] : baseLvl,
   };
   let hpMul = 1, dmgMul = 1;
   if (o.elite) e.elite = o.elite;
@@ -260,8 +262,8 @@ export function spawn(rg, at = null, o = {}) {
   } else e.name = rg.night ? 'Restless ' + def.name : def.name;
   if (o.name) e.name = o.name;
   if (o.sizeMul) e.sizeMul *= o.sizeMul;
-  e.maxHp = e.hp = Math.round(def.hp * (1 + 0.22 * (lvl - 1)) * hpMul);
-  e.dmg = [def.dmg[0] * (1 + 0.18 * (lvl - 1)) * dmgMul, def.dmg[1] * (1 + 0.18 * (lvl - 1)) * dmgMul];
+  e.hpMul = hpMul; e.dmgMul = dmgMul;
+  applyLevel(e, lvl);
   e.speed = def.speed * (e.elite && e.elite.aff.includes('Frenzied') ? 1.35 : 1);
   e.cd = def.cd * (e.elite && e.elite.aff.includes('Frenzied') ? 0.7 : 1);
   g.scale.multiplyScalar(e.sizeMul);
@@ -278,6 +280,32 @@ export function spawn(rg, at = null, o = {}) {
   rg.alive++;
   return e;
 }
+// Toughness by level. Health climbs faster than it used to, because a hero's damage grows with both
+// weapon and skill. Creatures below your combat level are lifted most of the way up to it, so the
+// starting fields stay worth a fight; they still sit a little below you, and wildlife never scales.
+function scaledLevel(def, lvl, top) {
+  if (def.passive) return lvl;
+  const cl = combatLevel();
+  if (cl > top) lvl += Math.round((cl - top) * 0.8);
+  return Math.min(lvl, 45);
+}
+function applyLevel(e, lvl) {
+  const def = e.def, L = lvl - 1;
+  e.lvl = lvl;
+  const hpK = def.passive || def.boss ? 1 : 1 + 0.25 * Math.min(1, L / 6), dmgK = def.passive || def.boss ? 1 : 1 + 0.1 * Math.min(1, L / 6);
+  e.maxHp = e.hp = Math.round(def.hp * hpK * (1 + 0.3 * L) * (1 + 0.04 * L) * e.hpMul);
+  e.dmg = [def.dmg[0] * dmgK * (1 + 0.2 * L) * e.dmgMul, def.dmg[1] * dmgK * (1 + 0.2 * L) * e.dmgMul];
+}
+// After loading a hero or levelling up: bring creatures that are not yet fighting up to the new level
+export function relevelEnemies(all = false) {
+  for (const e of G.enemies) {
+    if (e.dead || e.def.passive || e.alpha || e.baseLvl == null) continue;
+    if (!all && (e.hp < e.maxHp || (e.state !== 'idle' && e.state !== 'wander' && e.state !== 'return'))) continue;
+    const lvl = scaledLevel(e.def, e.baseLvl, e.top);
+    if (lvl !== e.lvl) applyLevel(e, lvl);
+  }
+}
+on('combatlevel', () => relevelEnemies());
 function pickN(a, n) { const c = a.slice(), o = []; while (o.length < n && c.length) o.push(c.splice(Math.floor(Math.random() * c.length), 1)[0]); return o; }
 
 // Event and bounty spawns: a throwaway region that never refills

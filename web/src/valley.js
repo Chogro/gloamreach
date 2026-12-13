@@ -19,7 +19,7 @@ const _v = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quatern
 const say = (t, c = '') => emit('msg', t, c);
 
 // ---------- fishing ----------
-const fishSpots = [];
+export const fishSpots = [];
 let bobber, ringGeo, ringMat;
 function addFishSpot(x, z, deep) {
   const ring = new THREE.Mesh(ringGeo, ringMat.clone()); ring.rotation.x = -Math.PI / 2; ring.position.set(x, WATER + 0.03, z);

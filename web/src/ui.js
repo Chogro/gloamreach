@@ -3,9 +3,9 @@ import { G, on, emit, esc, fmt, clamp, rr, ri, wrapAngle } from './util.js';
 import { P, S, SKILLS, lvl, xpFor, combatLevel, PT, STAT_TEXT, passivePoints, canAllocate, allocate, resetPassives, equip, unequip, sellItem, MAT, QUESTS, nextQuest, acceptQuest, turnIn, save, addXp, addItem, compareItem, INV_MAX, recalc } from './game.js';
 import { itemIcon, tooltip, RARITY, SLOT_NAME, makeItem, makeLegendary, AFFIX } from './items.js';
 import { FOOD, foodCount, ELIXIR, drinkElixir, eatFood, MAPS, SHRINES, bountyProgress, bountyReady, BY_ID, bump } from './content.js';
-import { questOpts, sideTarget, activeSQ, objective, sqReady, sideJournalHTML } from './quests.js';
+import { questOpts, sideTarget, activeSQ, objective, sqReady, sideJournalHTML, questTargets } from './quests.js';
 import { openTalkExtra, diaryHTML, journalExtraHTML, wireJournalExtra, openReforge, openCook } from './panels.js';
-import { LOC, W, GW, SIZE } from './world.js';
+import { LOC, W, GW, SIZE, DX, BARROW, CAVE } from './world.js';
 import { SPELLS, player as pl, refreshWeapon, respawn, costOf, cdOf } from './player.js';
 import { dropItem } from './loot.js';
 import { sfx, setVolumes } from './audio.js';
@@ -39,7 +39,7 @@ const skIcon = id => `<svg viewBox="0 0 48 48">${SKI[id]}</svg>`;
 // ---------- HUD ----------
 const hud = {};
 export function initUI() {
-  for (const id of ['hud', 'lifeFill', 'lifeTxt', 'manaFill', 'manaTxt', 'stamFill', 'stam', 'bar', 'cbLvl', 'goldTxt', 'cstrip', 'target', 'tName', 'tFill', 'tLvl', 'zone', 'quest', 'xpdrops', 'prompt', 'cross', 'log', 'vign', 'boss', 'bossFill', 'bossName', 'lvlup', 'book', 'dialog', 'tip', 'pause', 'title', 'death', 'resume', 'trade', 'forge', 'craft', 'buffs', 'event', 'fade']) hud[id] = $(id);
+  for (const id of ['hud', 'lifeFill', 'lifeTxt', 'manaFill', 'manaTxt', 'stamFill', 'stam', 'bar', 'cbLvl', 'goldTxt', 'cstrip', 'target', 'tName', 'tFill', 'tLvl', 'zone', 'quest', 'xpdrops', 'prompt', 'cross', 'log', 'vign', 'boss', 'bossFill', 'bossName', 'lvlup', 'book', 'dialog', 'tip', 'pause', 'title', 'death', 'resume', 'trade', 'forge', 'craft', 'buffs', 'event', 'fade', 'mmC']) hud[id] = $(id);
   hud.bar.innerHTML = SPELLS.map((s, i) => `<div class="slot" data-sp="${i}" data-tip="sp${i}"><span class="k">${s.key}</span>${IC[s.id]}<div class="cd"></div></div>`).join('') +
     `<div class="sep"></div><div class="slot pot" data-tip="hp"><span class="k">Q</span>${IC.hp}<span class="n" id="hpN"></span><div class="cd"></div></div><div class="slot pot" data-tip="mp"><span class="k">R</span>${IC.mp}<span class="n" id="mpN"></span><div class="cd"></div></div><div class="slot pot" data-tip="food"><span class="k">C</span>${IC.food}<span class="n" id="foodN"></span><div class="cd"></div></div>`;
   hud.slots = [...hud.bar.querySelectorAll('.slot')];
@@ -47,7 +47,7 @@ export function initUI() {
   const marks = [['N', 0], ['NE', 45], ['E', 90], ['SE', 135], ['S', 180], ['SW', 225], ['W', 270], ['NW', 315]];
   hud.cmarks = marks.map(([t, d]) => { const el = document.createElement('div'); el.className = 'm' + (t.length > 1 ? ' minor' : ''); el.textContent = t; hud.cstrip.appendChild(el); return { el, b: d * Math.PI / 180 }; });
   hud.cloc = Object.entries(LOC).map(([k, L]) => { const el = document.createElement('div'); el.className = 'm loc'; el.title = L.name; hud.cstrip.appendChild(el); return { el, L, k }; });
-  hud.cq = document.createElement('div'); hud.cq.className = 'm q'; hud.cstrip.appendChild(hud.cq);
+  hud.cqs = [];
   hud.cfoes = [];
   bindTips();
   // book tabs
@@ -119,13 +119,6 @@ export function updateQuestTracker() {
   hud.quest.innerHTML = `<div class="qh">${esc(q.name)}</div><div class="qo${st.s === 'ready' ? ' ready' : ''}">${esc(obj)}</div>` + bh;
 }
 
-function questTarget() {
-  const q = QUESTS.find(q => P.quests[q.id] && P.quests[q.id].s !== 'done');
-  if (!q) return nextQuest() ? { x: 4, z: 6.5 } : sideTarget();
-  if (P.quests[q.id].s === 'ready') return { x: 4, z: 6.5 };
-  return LOC[q.target];
-}
-
 let hudT = 0;
 export function updateHUD(dt) {
   if (!G.started) return;
@@ -150,8 +143,15 @@ export function updateHUD(dt) {
     if (d < m.L.r * 0.5) { m.el.style.display = 'none'; continue; }
     placeM(m.el, Math.atan2(m.L.x - pl.pos.x, -(m.L.z - pl.pos.z)));
   }
-  const qt = questTarget();
-  if (qt && Math.hypot(qt.x - pl.pos.x, qt.z - pl.pos.z) > 6) placeM(hud.cq, Math.atan2(qt.x - pl.pos.x, -(qt.z - pl.pos.z))); else hud.cq.style.display = 'none';
+  const qts = questTargets();
+  qts.forEach((t, i) => {
+    let el = hud.cqs[i]; if (!el) { el = document.createElement('div'); hud.cstrip.appendChild(el); hud.cqs.push(el); }
+    if (el.dataset.k !== t.kind) { el.dataset.k = t.kind; el.className = 'm q ' + t.kind; }
+    el.title = t.name;
+    if (Math.hypot(t.x - pl.pos.x, t.z - pl.pos.z) > 6) placeM(el, Math.atan2(t.x - pl.pos.x, -(t.z - pl.pos.z))); else el.style.display = 'none';
+  });
+  for (let i = qts.length; i < hud.cqs.length; i++) hud.cqs[i].style.display = 'none';
+  mmT -= dt; if (mmT <= 0) { mmT = 0.08; drawMini(); }
   let fi = 0;
   for (const e of G.enemies) {
     if (e.dead || (e.state !== 'chase' && e.state !== 'windup' && e.state !== 'cast' && e.state !== 'slam' && e.state !== 'recover')) continue;
@@ -419,9 +419,9 @@ function wireBook(body) {
 }
 
 // ---------- map ----------
-let mapBase = null;
-function drawMap(cv) {
-  const ctx = cv.getContext('2d'), N = cv.width;
+let mapBase = null, mmBase = null;
+const QCOL = { main: '#ffd24a', task: '#fff0b8', bounty: '#ff9a4a' };
+function mapPicture() {
   if (!mapBase) {
     mapBase = document.createElement('canvas'); mapBase.width = mapBase.height = GW;
     const m = mapBase.getContext('2d'), img = m.createImageData(GW, GW);
@@ -431,7 +431,74 @@ function drawMap(cv) {
       img.data[i * 4] = W.mapRGB[i * 3]; img.data[i * 4 + 1] = W.mapRGB[i * 3 + 1]; img.data[i * 4 + 2] = W.mapRGB[i * 3 + 2]; img.data[i * 4 + 3] = 255;
     }
     m.putImageData(img, 0, 0);
+    mmBase = document.createElement('canvas'); mmBase.width = mmBase.height = GW;
+    const mm = mmBase.getContext('2d'); mm.filter = 'sepia(0.35) saturate(0.85) contrast(1.05) brightness(0.9)'; mm.drawImage(mapBase, 0, 0);
   }
+  return mapBase;
+}
+// ---------- minimap ----------
+// Turns with you, so whatever is ahead is up. Outdoors it shows the valley; below ground, the halls you are in.
+let mmT = 0;
+const MM_SPAN = 70; // world units from the centre to the rim
+function drawMini() {
+  const cv = hud.mmC; if (!cv || !G.started) return;
+  const ctx = cv.getContext('2d'), N = cv.width, c = N / 2, k = (c - 3) / MM_SPAN;
+  const px = pl.pos.x, pz = pl.pos.z, under = px > DX;
+  ctx.clearRect(0, 0, N, N);
+  ctx.save();
+  ctx.beginPath(); ctx.arc(c, c, c - 3, 0, 7); ctx.clip();
+  ctx.fillStyle = under ? '#0c0907' : '#16120d'; ctx.fillRect(0, 0, N, N);
+  ctx.translate(c, c); ctx.rotate(pl.yaw);
+  const P2 = (x, z) => [(x - px) * k, (z - pz) * k];
+  if (!under) {
+    mapPicture();
+    const u = GW / SIZE, R = MM_SPAN * 1.5;
+    ctx.drawImage(mmBase, (px + SIZE / 2 - R) * u, (pz + SIZE / 2 - R) * u, R * 2 * u, R * 2 * u, -R * k, -R * k, R * 2 * k, R * 2 * k);
+  } else if (W.underMap) {
+    ctx.fillStyle = '#4a3b2a'; ctx.strokeStyle = '#8a7350'; ctx.lineWidth = 1.5;
+    if (pz > 250) {
+      ctx.beginPath(); for (const [x, z, r] of W.underMap.cave) { const [a, b] = P2(CAVE.x + x, CAVE.z + z); ctx.moveTo(a + r * k, b); ctx.arc(a, b, r * k, 0, 7); }
+      ctx.fill();
+    } else {
+      for (const [x0, x1, z0, z1] of W.underMap.rooms) { const [a, b] = P2(BARROW.x + x0, BARROW.z + z0); ctx.fillRect(a, b, (x1 - x0) * k, (z1 - z0) * k); }
+      ctx.beginPath(); for (const [x, z, r] of W.underMap.rings) { const [a, b] = P2(BARROW.x + x, BARROW.z + z); ctx.moveTo(a + r * k, b); ctx.arc(a, b, r * k, 0, 7); } ctx.fill();
+    }
+  }
+  // people: gold ! or ? for anyone with work, pale dots for the rest
+  for (const n of G.npcs) {
+    if (n.hidden || (n.x > DX) !== under) continue;
+    const [a, b] = P2(n.x, n.z); if (a * a + b * b > c * c) continue;
+    const mk = n.id === 'elder' ? n.el.dataset.mark : (G.npcMark ? G.npcMark(n.id) : '');
+    if (mk) { ctx.save(); ctx.translate(a, b); ctx.rotate(-pl.yaw); ctx.font = '900 15px Cinzel, serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = '#000'; ctx.strokeText(mk, 0, 5); ctx.fillStyle = '#ffcf3a'; ctx.fillText(mk, 0, 5); ctx.restore(); }
+    else { ctx.fillStyle = '#e8dcbc'; ctx.beginPath(); ctx.arc(a, b, 2.4, 0, 7); ctx.fill(); }
+  }
+  // creatures: red, champions orange, prey brown
+  for (const e of G.enemies) {
+    if (e.dead || !e.g.visible) continue;
+    const [a, b] = P2(e.pos.x, e.pos.z); if (a * a + b * b > c * c) continue;
+    ctx.fillStyle = e.def.passive ? '#a0825a' : e.def.boss ? '#ff3020' : e.elite ? '#ff9a2a' : '#e0402e';
+    ctx.beginPath(); ctx.arc(a, b, e.def.boss ? 5 : e.elite ? 3.6 : 2.6, 0, 7); ctx.fill();
+  }
+  // quest targets; those out of range sit on the rim
+  for (const t of questTargets().slice().reverse()) {
+    let [a, b] = P2(t.x, t.z); const d = Math.hypot(a, b), lim = c - 11;
+    if (d > lim) { a *= lim / d; b *= lim / d; }
+    const s_ = t.kind === 'main' ? 6.5 : 5;
+    ctx.save(); ctx.translate(a, b); ctx.rotate(-pl.yaw);
+    ctx.fillStyle = QCOL[t.kind]; ctx.strokeStyle = '#2a1e06'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(0, -s_); ctx.lineTo(s_ * 0.8, 0); ctx.lineTo(0, s_); ctx.lineTo(-s_ * 0.8, 0); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore();
+  }
+  ctx.restore();
+  // you, always pointing up
+  ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(c, c - 7); ctx.lineTo(c + 5, c + 6); ctx.lineTo(c, c + 3); ctx.lineTo(c - 5, c + 6); ctx.closePath(); ctx.fill(); ctx.stroke();
+  // north on the rim
+  const nx = c + Math.sin(pl.yaw) * (c - 10), ny = c - Math.cos(pl.yaw) * (c - 10);
+  ctx.font = '700 12px Cinzel, serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = '#000'; ctx.strokeText('N', nx, ny + 4); ctx.fillStyle = '#ffe2a0'; ctx.fillText('N', nx, ny + 4);
+}
+function drawMap(cv) {
+  const ctx = cv.getContext('2d'), N = cv.width;
+  mapPicture();
   ctx.fillStyle = '#16120d'; ctx.fillRect(0, 0, N, N);
   ctx.save(); ctx.filter = 'sepia(0.35) saturate(0.85) contrast(1.05)'; ctx.drawImage(mapBase, 0, 0, N, N); ctx.restore();
   const g = ctx.createRadialGradient(N / 2, N / 2, N * 0.35, N / 2, N / 2, N * 0.72); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(20,14,8,0.85)');
@@ -455,8 +522,14 @@ function drawMap(cv) {
     ctx.lineWidth = 1.5; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.arc(x, y, 14, 0, 7); ctx.stroke(); ctx.setLineDash([]);
   }
   if (G.event && G.event.x < 900) { const [x, y] = toM(G.event.x, G.event.z); ctx.fillStyle = '#ff5a3a'; ctx.font = '900 20px Cinzel, serif'; ctx.strokeStyle = '#000'; ctx.lineWidth = 3; ctx.strokeText('!', x, y + 7); ctx.fillText('!', x, y + 7); }
-  const qt = questTarget();
-  if (qt) { const [x, y] = toM(qt.x, qt.z); ctx.fillStyle = '#ffd24a'; ctx.strokeStyle = '#3a2a08'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x, y - 9); ctx.lineTo(x + 7, y); ctx.lineTo(x, y + 9); ctx.lineTo(x - 7, y); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+  ctx.font = '600 12px Alegreya Sans, sans-serif';
+  for (const t of questTargets().slice().reverse()) {
+    if (t.x > DX) continue;
+    const [x, y] = toM(t.x, t.z), k = t.kind === 'main' ? 9 : 7;
+    ctx.fillStyle = QCOL[t.kind]; ctx.strokeStyle = '#2a1e06'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x, y - k); ctx.lineTo(x + k * 0.78, y); ctx.lineTo(x, y + k); ctx.lineTo(x - k * 0.78, y); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.textAlign = 'left'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(15,10,5,0.85)'; ctx.strokeText(t.name, x + 10, y + 4); ctx.fillText(t.name, x + 10, y + 4); ctx.textAlign = 'center';
+  }
   const [px, py] = toM(pl.pos.x, pl.pos.z);
   ctx.save(); ctx.translate(px, py); ctx.rotate(-pl.yaw);
   ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 2;

@@ -11,7 +11,7 @@ import { buildWorld, updateWorld, setGrassCount, fires, W } from './world.js';
 import { initFx, updateFx, setParticleScale, fire, smoke } from './fx.js';
 import { initLoot, updateLoot, ground, removeLoot } from './loot.js';
 import { P, S, newGame, loadProfile, localSave, connectCloud, save, wipeSave, QUESTS } from './game.js';
-import { initEnemies, updateEnemies, updateNPCs } from './enemies.js';
+import { initEnemies, updateEnemies, updateNPCs, relevelEnemies } from './enemies.js';
 import { initPlayer, updatePlayer, onMouseMove, onMouseDown, onMouseUp, onKey, player as pl, keys, refreshWeapon } from './player.js';
 import { initUI, updateHUD, toggleBook, closeUI, openPause, lockPointer, loadSettings, updateQuestTracker, hudVisible } from './ui.js';
 import { initAudio, updateAudio, sfx } from './audio.js';
@@ -176,6 +176,7 @@ function start(data) {
   else { newGame(); G.tod = 0.3; }
   for (const o of ground.slice()) removeLoot(o);
   resetEvents();
+  relevelEnemies(true);
   initPlayer(camera);
   pl.dead = false; pl.cds = {}; pl.hot = [];
   if (!data) { pl.life = S.maxLife; pl.mana = S.maxMana; pl.yaw = 0.165; pl.pitch = -0.05; }
